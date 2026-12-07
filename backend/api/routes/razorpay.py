@@ -16,6 +16,7 @@ import time
 
 from fastapi import APIRouter, HTTPException, Request
 
+from backend.api.ratelimit import ingest_limit, limiter
 from backend.api.routes.gateway_common import run_gateway_event
 from backend.security.hmac import verify_hmac_sha256
 
@@ -41,7 +42,7 @@ def _pseudonymize(value: str) -> str:
     return "cust_h_" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
 
 
-def normalize_razorpay_event(body: dict, event_id_header: str | None, tenant_id: str) -> dict | None:
+def normalize_razorpay_event(body: dict, tenant_id: str) -> dict | None:
     """Map a Razorpay payment event onto the internal WebhookPayload schema, or None if unsupported."""
     event = body.get("event")
     if event not in SUPPORTED_EVENTS:
@@ -58,8 +59,10 @@ def normalize_razorpay_event(body: dict, event_id_header: str | None, tenant_id:
     amount = round(amount_paise / 100.0, 2) if isinstance(amount_paise, (int, float)) else 0.0
 
     normalized = {
-        "event_id": (event_id_header or f"rzp_{payment_id}_{event}")[:100],
-        "timestamp": int(time.time()),  # Receipt time; Razorpay retries are de-duplicated by event id.
+        # Built from the signed body only: x-razorpay-event-id is not covered by the signature, so a
+        # captured delivery replayed with a fresh header would otherwise be processed again.
+        "event_id": f"rzp_{payment_id}_{event}"[:100],
+        "timestamp": int(time.time()),  # Receipt time; retries are de-duplicated by event id.
         "merchant_id": tenant_id,
         "event_type": event,
         "data": {
@@ -78,6 +81,7 @@ def normalize_razorpay_event(body: dict, event_id_header: str | None, tenant_id:
 
 
 @router.post("/webhook")
+@limiter.limit(ingest_limit)
 async def razorpay_webhook(request: Request):
     secret = os.getenv("RAZORPAY_WEBHOOK_SECRET")
     if not secret:
@@ -93,10 +97,12 @@ async def razorpay_webhook(request: Request):
     try:
         body = json.loads(raw)
     except ValueError:
+        raise HTTPException(status_code=400, detail="Schema validation failed") from None
+    if not isinstance(body, dict):
         raise HTTPException(status_code=400, detail="Schema validation failed")
 
     tenant_id = _tenant()
-    normalized = normalize_razorpay_event(body, request.headers.get("x-razorpay-event-id"), tenant_id)
+    normalized = normalize_razorpay_event(body, tenant_id)
     if normalized is None:
         _bump("ignored")
         return {"status": "ignored", "reason": "unsupported event type"}

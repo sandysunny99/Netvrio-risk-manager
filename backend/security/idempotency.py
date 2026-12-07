@@ -14,6 +14,9 @@ class IdempotencyStore(ABC):
     def register_event(self, event_id: str, tenant_id: str) -> bool:
         pass
     @abstractmethod
+    def release_event(self, event_id: str, tenant_id: str) -> None:
+        """Undo a claim whose processing failed, so the provider's retry is processed."""
+    @abstractmethod
     def has_seen(self, event_id: str, tenant_id: str) -> bool:
         pass
     @abstractmethod
@@ -41,6 +44,9 @@ class InMemoryIdempotencyStore(IdempotencyStore):
                 self._events = {k: t for k, t in self._events.items() if t >= cutoff}
             self._events[key] = time.time()
             return True
+    def release_event(self, event_id: str, tenant_id: str) -> None:
+        with self._lock:
+            self._events.pop(self._key(event_id, tenant_id), None)
     def has_seen(self, event_id: str, tenant_id: str) -> bool:
         key = self._key(event_id, tenant_id)
         with self._lock:
@@ -69,6 +75,10 @@ class RedisIdempotencyStore(IdempotencyStore):
         # SET NX EX is atomic
         result = self.client.set(key, "1", nx=True, ex=self.ttl)
         return bool(result)
+
+    def release_event(self, event_id: str, tenant_id: str) -> None:
+        if self._available:
+            self.client.delete(self._key(event_id, tenant_id))
 
     def has_seen(self, event_id: str, tenant_id: str) -> bool:
         if not self._available:

@@ -29,12 +29,15 @@ Design direction and the anti-slop delivery gate: [DESIGN.md](DESIGN.md). Full a
 2. **Real-time stream** — in-process, tenant-scoped event bus (`backend/realtime/bus.py`) pushed to the browser over SSE (`GET /live/events`).
 3. **Observed behaviour** — customer velocity and dead-token reuse are computed from accepted traffic with sliding windows (`backend/realtime/velocity.py`), not taken on trust from the caller.
 4. **Zombie Card Saver** — detects reuse of expired/replaced or compromised credentials and recommends step-up or revocation; token revocation in the legacy service is gated by the PolicyEngine (R-001).
-5. **Razorpay adapter** — verifies `X-Razorpay-Signature`, drops card details/e-mail/phone, pseudonymizes customers, converts paise → rupees, de-duplicates retries by event id.
+5. **Razorpay adapter** — verifies `X-Razorpay-Signature`, drops card details/e-mail/phone, pseudonymizes customers, converts paise → rupees, de-duplicates retries on the signed payment id + event name (the `x-razorpay-event-id` header is not signed, so it is not trusted).
 6. **AI advisory with deterministic authority** — LLM output must cite trusted evidence IDs and can never override the policy engine; with no provider configured the pipeline fails safe.
 7. **Tamper-evident audit** — every decision and analyst resolution is appended to a SHA-256 hash chain (incremental check on reads, full re-hash on demand).
 8. **Threat intelligence** — local indicator store (synthetic seed, opt-in Tor exit list and Spamhaus DROP), safe parsing, fail-static refresh; revocations learned from Zombie Card Saver are enforced on the next use.
 9. **Card exposure monitoring** — an isolated [OnionClaw](https://github.com/jacobjandon/onionclaw) collector plus `scripts/onionclaw_exposure_adapter.py` reports leaked cards as keyed fingerprints only; Netvrio revokes linked tokens and blocks exposed cards.
 10. **YouPI-PG (UPI)** — adapter for the self-hosted [YouPI-PG](https://github.com/youpi-pg/YouPI-PG) gateway (experimental, not NPCI/bank approved): V1/V2 signatures, delivery-id de-duplication, unreconciled payments flagged.
+11. **ML second opinion** — LightGBM with per-decision TreeSHAP reasons. Layered as rules first, model second: the model can only send an otherwise allowed payment to human review. Trained on a scenario simulator (`python -m backend.ml.train`); the model card in `backend/ml/model/` records metrics and why the bundled evaluation set is not used for training.
+12. **PII masking** — [Presidio](https://github.com/data-privacy-stack/presidio) masks cards, UPI IDs, Indian mobile numbers, Aadhaar, PAN, e-mail and IPs in customer free text before evidence, audit, the stream or any LLM; regex fallback when Presidio is not installed (`backend/requirements-privacy.txt`).
+13. **Abuse and supply-chain controls** — per-client rate limits on ingest endpoints; Bandit, pip-audit and Gitleaks in CI. WAF, CrowdSec and OpenBao guidance: [docs/EDGE_SECURITY.md](docs/EDGE_SECURITY.md).
 
 ## Run it
 
@@ -82,7 +85,7 @@ FINGERPRINT_HMAC_SECRET=<hex> EXPOSURE_FEED_SECRET=<secret> python scripts/onion
 
 Card numbers never leave the adapter. To rehearse against a running demo API: `python scripts/demo_exposure_drill.py` (same two secrets).
 
-### Connect YouPI-PG (UPI)
+### Connect YouPI-PG (UPI): the primary payment source
 Set `YOUPI_WEBHOOK_SECRET` (optionally `YOUPI_REQUIRE_V2=true`, `YOUPI_TENANT_ID`) and point the YouPI merchant webhook at `/integrations/youpi/webhook`.
 
 ### Configuration
@@ -96,6 +99,11 @@ Set `YOUPI_WEBHOOK_SECRET` (optionally `YOUPI_REQUIRE_V2=true`, `YOUPI_TENANT_ID
 | `RAZORPAY_WEBHOOK_SECRET` / `RAZORPAY_TENANT_ID` | Razorpay adapter. |
 | `YOUPI_WEBHOOK_SECRET` / `YOUPI_REQUIRE_V2` / `YOUPI_TENANT_ID` | YouPI-PG adapter. |
 | `EXPOSURE_FEED_SECRET` / `FINGERPRINT_HMAC_SECRET` | Card exposure ingestion and the shared card-fingerprint key. |
+| `NETVRIO_LLM_CHAIN` / `NETVRIO_LLM_SCOPE` / `NETVRIO_LLM_MAX_PER_MIN` | AI provider order (Groq, Cloudflare, Gemini, NVIDIA, Hugging Face, Grok), which payments get an AI note (`flagged` or `all`) and the per-minute call budget. Keys: `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `HF_API_KEY`/`HF_TOKEN`, `GROK_API_KEY`. |
+| `ABUSE_CH_AUTH_KEY` / `OTX_API_KEY` | abuse.ch ThreatFox and AlienVault OTX feeds (Feodo Tracker, Spamhaus DROP and Tor need no key). |
+| `NETVRIO_ML_ESCALATE` / `NETVRIO_ML_THRESHOLD` | Let the model send ALLOW decisions to review (off by default; on in Docker demo) and the score threshold (0.8). |
+| `NETVRIO_PII_ENGINE` | `auto` (Presidio if installed), `presidio` or `regex`. |
+| `NETVRIO_RATE_LIMIT` / `RATE_LIMIT_STORAGE_URI` | Ingest rate limit per client (default `300/minute`) and its storage (`memory://` or `redis://...`). |
 | `NETVRIO_TI_LIVE_FEEDS` / `NETVRIO_TI_REFRESH_S` | Download Tor exit / Spamhaus DROP lists (off by default) and refresh interval. |
 | `AUDIT_DB_URL` | Audit ledger database (default `sqlite:///netvrio_audit.db`). |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated; defaults to Vite dev origins outside production. |
@@ -126,11 +134,17 @@ python -m pytest backend/tests -q
 cd frontend && npx vitest run
 ```
 
-* **Backend:** 316 passed / 1 skipped (live Razorpay order test needs real keys); coverage gate 81%
-* **Frontend:** 22 passed; `tsc` strict + production build pass
+* **Backend:** 373 passed / 1 skipped (live Razorpay order test needs real keys); coverage gate 81%
+* **Supply chain:** pip-audit no known vulnerabilities; Bandit 0 medium+ findings
+* **Frontend:** 24 passed; `tsc` strict + production build pass
 * **Smoke test:** `python scripts/demo_smoke_test.py` against a running API — 8/8
 
 ## Limitations
 This is a prototype. Production authentication is **not connected** (demo tenant header only), the event bus and
 behavioural windows are in-process (single worker), the audit ledger uses SQLite, and live AI providers are
 **not verified**. Synthetic traffic and Razorpay test mode only — no real cardholder data.
+
+The 88.06% recall / 100% precision figures quoted in `docs/` come from a synthetic benchmark scored with the
+legacy `backend/app` agent, not the served pipeline; see the scope note in
+[docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md). The latest security review of the served pipeline is in
+[docs/RISK_HYPOTHESIS_REVIEW.md](docs/RISK_HYPOTHESIS_REVIEW.md).

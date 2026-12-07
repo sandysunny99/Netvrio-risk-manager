@@ -4,6 +4,7 @@ import {
   AuditRecord,
   AuditRecordResponse,
   AuditStats,
+  ComponentsStatus,
   ExposureSummary,
   GatewayStatus,
   GeneratorStatus,
@@ -98,6 +99,8 @@ export const getHealth = async (): Promise<SystemHealth> => (await api.get('/hea
 
 export const getProviderHealth = async (): Promise<ProviderHealth> => (await api.get('/health/providers')).data;
 
+export const verifyProviders = async (): Promise<ProviderHealth> => (await api.post('/health/providers/verify', {}, { timeout: 120000 })).data;
+
 export const getAudit = async (auditId: string): Promise<AuditRecord> =>
   (await api.get(`/audit/${encodeURIComponent(auditId)}`)).data;
 
@@ -152,3 +155,5 @@ export const getIntelMatches = async (limit = 50): Promise<{ items: IntelMatchLo
 
 export const refreshIntelFeeds = async (): Promise<IntelStatus & { results: Record<string, number> }> =>
   (await api.post('/intel/refresh')).data;
+
+export const getComponents = async (): Promise<ComponentsStatus> => (await api.get('/health/components')).data;

@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import hashlib
 import hmac
 import json
@@ -12,12 +13,16 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from backend.api.dependencies import get_current_tenant, get_webhook_secret
 from backend.api.models import WebhookPayload
+from backend.api.ratelimit import ingest_limit, limiter
 from backend.audit.audit_log import SqlAuditRepository
 from backend.evidence.builder import EvidenceBuilder
+from backend.llm.chain import budget as llm_budget
+from backend.llm.chain import build_active, scope_all
 from backend.llm.policy import validate_llm_advisory
-from backend.llm.providers import CloudflareProvider, GrokProvider, HuggingFaceProvider
 from backend.llm.router import RiskLLMRouter
 from backend.llm.schemas import RiskLLMRequest
+from backend.ml.features import from_live_event
+from backend.ml.scorer import escalation_enabled, escalation_threshold, ml_scorer
 from backend.observability.tracing import tracer
 from backend.policy.engine import PolicyEngine
 from backend.policy.models import MerchantPolicy, SecurityValidationResult
@@ -30,6 +35,7 @@ from backend.runtime_env import demo_mode_enabled
 from backend.security.dlp import redact_sensitive_data
 from backend.security.hmac import verify_hmac_sha256
 from backend.security.idempotency import get_idempotency_store
+from backend.security.pii import FREE_TEXT_FIELDS, pii_scrubber
 from backend.security.replay import verify_replay
 from backend.security.tenant import TenantContext
 from backend.threat_intel.exposure import exposure_store
@@ -38,10 +44,14 @@ from backend.threat_intel.store import ThreatMatch
 
 router = APIRouter()
 
+
+class _SkipLLM(Exception):
+    """Internal control flow: the advisory call is intentionally skipped."""
+
 risk_engine = DeterministicRiskEngine()
 zombie_saver = ZombieCardSaver(allow_raw_reference=False)
 evidence_builder = EvidenceBuilder()
-llm_router = RiskLLMRouter(providers=[CloudflareProvider(), GrokProvider(), HuggingFaceProvider()])
+llm_router = RiskLLMRouter(providers=build_active())
 policy_engine = PolicyEngine()
 db_url = os.environ.get("AUDIT_DB_URL", "sqlite:///netvrio_audit.db")
 audit_repo = SqlAuditRepository(db_url)
@@ -120,6 +130,21 @@ def normalize_evidence_input(payload_obj: WebhookPayload, safe_payload: dict) ->
         "note": data.get("note")
     }
 
+@contextmanager
+def _claim_event(event_id: str, tenant_id: str, span):
+    store = get_idempotency_store()
+    if not store.register_event(event_id, tenant_id):
+        span.set_attribute("status", "error_idempotency")
+        raise HTTPException(status_code=409, detail="Duplicate event")
+    try:
+        yield
+    except BaseException:
+        # Without this a crash after the claim turns the provider's retry into a "duplicate"
+        # and the payment is never decided.
+        store.release_event(event_id, tenant_id)
+        raise
+
+
 def run_pipeline(
     raw_body: bytes,
     x_signature: Optional[str],
@@ -175,15 +200,17 @@ def run_pipeline(
             raise HTTPException(status_code=401, detail="Replay or stale timestamp detected")
 
         # 4. Tenant Context Isolation Enforced Logically
-        with TenantContext(tenant_id):
-            # 5. Idempotency Registration
-            store = get_idempotency_store()
-            if not store.register_event(event_id, tenant_id):
-                span.set_attribute("status", "error_idempotency")
-                raise HTTPException(status_code=409, detail="Duplicate event")
-
+        # 5. Idempotency claim, released again if the event is not decided and audited
+        with TenantContext(tenant_id), _claim_event(event_id, tenant_id, span):
             # 6. DLP / Redaction
             safe_payload = redact_sensitive_data(payload)
+            # 6a. Presidio PII masking of customer free text before evidence, audit, stream or LLM
+            pii_found: set = set()
+            safe_data = safe_payload.get("data") if isinstance(safe_payload.get("data"), dict) else {}
+            for field in FREE_TEXT_FIELDS:
+                if isinstance(safe_data.get(field), str):
+                    safe_data[field], found = pii_scrubber.scrub(safe_data[field])
+                    pii_found.update(found)
             # Telemetry is sanitized implicitly via span processors in production, but we explicitly sanitize span attributes here too
 
             # Phase 4: Explicit adapters, no arbitrary flattening
@@ -228,6 +255,25 @@ def run_pipeline(
                 zombie_ref = payload_obj.token or payload_obj.fingerprint or "unknown"
                 zombie_assessment = zombie_saver.analyze(zombie_ref, tenant_id, merchant_id, zombie_input)
 
+            # 8b. ML second opinion (LightGBM + TreeSHAP reasons). Fail-safe: None when unavailable.
+            with tracer.start_as_current_span("ml_second_opinion", record_exception=False):
+                exposure_conf = next((m.confidence for m in ti_matches if m.category == "card_exposed"), None)
+                ml_assessment = ml_scorer.score(from_live_event(
+                    amount=risk_input.get("amount"),
+                    velocity=risk_input.get("velocity_1h"),
+                    data=raw_data,
+                    exposure_confidence=exposure_conf,
+                    token_revoked=bool(zombie_input.get("token_revoked")),
+                    zombie_signals=list(zombie_assessment.signals),
+                    lifecycle=zombie_input.get("card_lifecycle"),
+                ))
+                ml_escalate = bool(
+                    ml_assessment and escalation_enabled() and ml_assessment["probability"] >= escalation_threshold()
+                )
+                if ml_assessment:
+                    ml_assessment["escalation_threshold"] = escalation_threshold()
+                    ml_assessment["escalated"] = False
+
             # 9. Evidence Creation
             with tracer.start_as_current_span("evidence_builder", record_exception=False):
                 evidence = evidence_builder.build(evidence_input, risk_assessment.risk_factors, zombie_assessment)
@@ -247,7 +293,23 @@ def run_pipeline(
 
                 llm_response = None
                 audit_metadata = {}
+                # Advisory only, so spend calls where an analyst may look: anything not plainly safe.
+                flagged = (
+                    str(getattr(risk_assessment.risk_level, "value", risk_assessment.risk_level)) != "LOW"
+                    or bool(zombie_assessment.signals)
+                    or bool(ti_matches)
+                    or bool(ml_assessment and ml_assessment["probability"] >= 0.5)
+                )
+                skip_reason = None
+                if not (scope_all() or flagged):
+                    skip_reason = "NOT_FLAGGED"
+                elif not llm_budget.take():
+                    skip_reason = "BUDGET_EXCEEDED"
+                if skip_reason:
+                    audit_metadata = {"provider": None, "status": "SKIPPED", "failure_reason": skip_reason}
                 try:
+                    if skip_reason:
+                        raise _SkipLLM()
                     llm_req = RiskLLMRequest.from_risk_context(
                         event_id=event_id,
                         merchant_id=merchant_id,
@@ -257,9 +319,9 @@ def run_pipeline(
                     )
                     llm_response, audit_metadata = llm_router.analyze(llm_req)
 
-                    llm_span.set_attribute("provider", audit_metadata.get("provider", "UNAVAILABLE"))
+                    llm_span.set_attribute("provider", audit_metadata.get("provider") or "UNAVAILABLE")
                     llm_span.set_attribute("llm_status", audit_metadata.get("status", "FAILED"))
-                    llm_span.set_attribute("failure_reason", audit_metadata.get("failure_reason", ""))
+                    llm_span.set_attribute("failure_reason", audit_metadata.get("failure_reason") or "")
                     llm_span.set_attribute("latency", audit_metadata.get("latency", 0.0))
 
                     # Validate evidence citing and prompt injections
@@ -268,6 +330,8 @@ def run_pipeline(
                         if not llm_response:
                             llm_span.set_attribute("evidence_validation_failure", True)
 
+                except _SkipLLM:
+                    llm_span.set_attribute("llm_status", "SKIPPED")
                 except Exception as e:
                     llm_span.set_attribute("provider_state", "UNAVAILABLE")
                     llm_span.set_attribute("failure_reason", f"EXCEPTION: {type(e).__name__}")
@@ -294,8 +358,11 @@ def run_pipeline(
                     risk_assessment=risk_assessment,
                     merchant_policy=merchant_policy,
                     security_validation=sec_valid,
-                    zombie_remediation=zombie_rem
+                    zombie_remediation=zombie_rem,
+                    ml_escalation=ml_escalate,
                 )
+                if ml_assessment:
+                    ml_assessment["escalated"] = "ML_SECOND_OPINION_REVIEW" in policy_decision.reason_codes
                 span.set_attribute("decision", policy_decision.decision)
 
             # 11b. Feed confirmed outcomes back into threat intelligence
@@ -322,6 +389,7 @@ def run_pipeline(
                     "risk_level": risk_assessment.risk_level,
                     "zombie_detected": len(getattr(zombie_assessment, "signals", [])) > 0,
                     "threat_matches": [{"source": m.source, "category": m.category} for m in ti_matches],
+                    "ml_probability": ml_assessment["probability"] if ml_assessment else None,
                 }
                 audit_hash = audit_repo.append_record(audit_record)
 
@@ -336,13 +404,18 @@ def run_pipeline(
                 "audit_id": audit_record["audit_id"],
                 "audit_hash": audit_hash,
                 "threat_intel": [m.to_dict() for m in ti_matches],
+                "ml_assessment": ml_assessment,
+                "pii_masked": sorted(pii_found),
                 "zombie_signal": {
                     "impact": getattr(zombie_assessment, 'impact', None),
                     "severity": getattr(zombie_assessment, 'severity', None),
                     "recommendation": getattr(zombie_assessment, 'recommendation', None)
                 } if len(getattr(zombie_assessment, 'signals', [])) > 0 else None,
                 "ai_advisory": {
-                    "provider": audit_metadata.get("provider", "UNAVAILABLE") if audit_metadata else "UNAVAILABLE",
+                    "provider": (audit_metadata or {}).get("provider") or "UNAVAILABLE",
+                    "status": (audit_metadata or {}).get("status") or "FAILED",
+                    "reason": (audit_metadata or {}).get("failure_reason"),
+                    "explanation": (getattr(llm_response, "explanation", None) or "")[:500] if llm_response else None,
                     "recommended_action": getattr(llm_response, 'recommended_action', 'UNAVAILABLE') if llm_response else 'UNAVAILABLE',
                     "evidence_ids": getattr(llm_response, 'cited_evidence_ids', []) if llm_response else []
                 }
@@ -361,7 +434,10 @@ def _event_summary(result: dict, payload_meta: dict) -> dict:
         "risk_factors": [f.get("name") for f in risk.get("risk_factors", [])],
         "zombie": result.get("zombie_signal"),
         "ai_provider": (result.get("ai_advisory") or {}).get("provider", "UNAVAILABLE"),
+        "ai": {k: (result.get("ai_advisory") or {}).get(k) for k in ("status", "reason", "recommended_action", "explanation")},
         "threat": result.get("threat_intel") or [],
+        "ml": result.get("ml_assessment"),
+        "pii_masked": result.get("pii_masked") or [],
         "audit_id": result.get("audit_id"),
         **payload_meta,
     }
@@ -443,6 +519,7 @@ def process_and_publish(
 
 
 @router.post("/payment")
+@limiter.limit(ingest_limit)
 async def process_payment_webhook(
     request: Request,
     tenant_id: str = Depends(get_current_tenant),
