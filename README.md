@@ -29,7 +29,7 @@ Design direction and the anti-slop delivery gate: [DESIGN.md](DESIGN.md). Full a
 2. **Real-time stream** — in-process, tenant-scoped event bus (`backend/realtime/bus.py`) pushed to the browser over SSE (`GET /live/events`).
 3. **Observed behaviour** — customer velocity and dead-token reuse are computed from accepted traffic with sliding windows (`backend/realtime/velocity.py`), not taken on trust from the caller.
 4. **Zombie Card Saver** — detects reuse of expired/replaced or compromised credentials and recommends step-up or revocation; token revocation in the legacy service is gated by the PolicyEngine (R-001).
-5. **Razorpay adapter** — verifies `X-Razorpay-Signature`, drops card details/e-mail/phone, pseudonymizes customers, converts paise → rupees, de-duplicates retries by event id.
+5. **Razorpay adapter** — verifies `X-Razorpay-Signature`, drops card details/e-mail/phone, pseudonymizes customers, converts paise → rupees, de-duplicates retries on the signed payment id + event name (the `x-razorpay-event-id` header is not signed, so it is not trusted).
 6. **AI advisory with deterministic authority** — LLM output must cite trusted evidence IDs and can never override the policy engine; with no provider configured the pipeline fails safe.
 7. **Tamper-evident audit** — every decision and analyst resolution is appended to a SHA-256 hash chain (incremental check on reads, full re-hash on demand).
 8. **Threat intelligence** — local indicator store (synthetic seed, opt-in Tor exit list and Spamhaus DROP), safe parsing, fail-static refresh; revocations learned from Zombie Card Saver are enforced on the next use.
@@ -134,7 +134,7 @@ python -m pytest backend/tests -q
 cd frontend && npx vitest run
 ```
 
-* **Backend:** 369 passed / 1 skipped (live Razorpay order test needs real keys); coverage gate 81%
+* **Backend:** 373 passed / 1 skipped (live Razorpay order test needs real keys); coverage gate 81%
 * **Supply chain:** pip-audit no known vulnerabilities; Bandit 0 medium+ findings
 * **Frontend:** 24 passed; `tsc` strict + production build pass
 * **Smoke test:** `python scripts/demo_smoke_test.py` against a running API — 8/8
@@ -143,3 +143,8 @@ cd frontend && npx vitest run
 This is a prototype. Production authentication is **not connected** (demo tenant header only), the event bus and
 behavioural windows are in-process (single worker), the audit ledger uses SQLite, and live AI providers are
 **not verified**. Synthetic traffic and Razorpay test mode only — no real cardholder data.
+
+The 88.06% recall / 100% precision figures quoted in `docs/` come from a synthetic benchmark scored with the
+legacy `backend/app` agent, not the served pipeline; see the scope note in
+[docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md). The latest security review of the served pipeline is in
+[docs/RISK_HYPOTHESIS_REVIEW.md](docs/RISK_HYPOTHESIS_REVIEW.md).

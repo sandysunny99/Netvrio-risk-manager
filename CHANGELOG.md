@@ -5,6 +5,16 @@ All notable changes to the **Netvrio** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — 2026-12-07
+
+### Fixed
+- **Lost decisions after a mid-pipeline failure** (`backend/api/routes/webhooks.py`, `backend/security/idempotency.py`): the event-id claim is released when processing fails after it, so a gateway retry is decided instead of being acknowledged as a duplicate and dropped.
+- **Razorpay replay via an unsigned header** (`backend/api/routes/razorpay.py`): de-duplication now keys on the signed payment id + event name; `x-razorpay-event-id` is ignored. A non-object JSON body returns 400 instead of 500.
+
+### Documentation
+- `docs/RISK_HYPOTHESIS_REVIEW.md`: verdicts for risk hypotheses N-01..N-08 against the served pipeline.
+- `docs/MODEL_EVALUATION.md`: scope note for the 88.06% / 100% figures (legacy agent, synthetic data, 95% CIs).
+
 ## [2.1.0] — 2026-08-27
 
 ### Added

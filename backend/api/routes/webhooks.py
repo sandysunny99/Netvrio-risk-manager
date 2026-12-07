@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import hashlib
 import hmac
 import json
@@ -129,6 +130,21 @@ def normalize_evidence_input(payload_obj: WebhookPayload, safe_payload: dict) ->
         "note": data.get("note")
     }
 
+@contextmanager
+def _claim_event(event_id: str, tenant_id: str, span):
+    store = get_idempotency_store()
+    if not store.register_event(event_id, tenant_id):
+        span.set_attribute("status", "error_idempotency")
+        raise HTTPException(status_code=409, detail="Duplicate event")
+    try:
+        yield
+    except BaseException:
+        # Without this a crash after the claim turns the provider's retry into a "duplicate"
+        # and the payment is never decided.
+        store.release_event(event_id, tenant_id)
+        raise
+
+
 def run_pipeline(
     raw_body: bytes,
     x_signature: Optional[str],
@@ -184,13 +200,8 @@ def run_pipeline(
             raise HTTPException(status_code=401, detail="Replay or stale timestamp detected")
 
         # 4. Tenant Context Isolation Enforced Logically
-        with TenantContext(tenant_id):
-            # 5. Idempotency Registration
-            store = get_idempotency_store()
-            if not store.register_event(event_id, tenant_id):
-                span.set_attribute("status", "error_idempotency")
-                raise HTTPException(status_code=409, detail="Duplicate event")
-
+        # 5. Idempotency claim, released again if the event is not decided and audited
+        with TenantContext(tenant_id), _claim_event(event_id, tenant_id, span):
             # 6. DLP / Redaction
             safe_payload = redact_sensitive_data(payload)
             # 6a. Presidio PII masking of customer free text before evidence, audit, stream or LLM
