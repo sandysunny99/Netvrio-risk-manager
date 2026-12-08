@@ -125,6 +125,19 @@ Set `YOUPI_WEBHOOK_SECRET` (optionally `YOUPI_REQUIRE_V2=true`, `YOUPI_TENANT_ID
 | `GET /audit` · `GET /audit/summary` · `GET /audit/{id}` | Tenant-scoped audit metadata |
 | `GET /health` · `GET /health/providers` · `GET /integrations/razorpay/status` | Health |
 
+## Repository layout
+
+| Path | Role |
+|---|---|
+| `backend/api/` | **The served application** (`backend.api.app:app`, used by the Dockerfile): webhook ingress, Razorpay and YouPI-PG adapters, live SSE stream, audit and threat-intel routes. |
+| `backend/security/` | Ingress controls used by the served pipeline: HMAC verification, replay window, idempotency store, tenant binding, PII scrubbing, honeytokens. |
+| `backend/risk/`, `backend/policy/`, `backend/llm/`, `backend/ml/` | Deterministic risk engine and Zombie Card Saver, policy engine, LLM advisory layer (evidence-cited, cannot override policy), LightGBM second opinion. |
+| `backend/audit/` | SHA-256 hash-chained audit ledger (SQLAlchemy); a unique index on `previous_hash` prevents a forked chain. |
+| `backend/app/` | **Legacy service**, kept for its tests and evaluation harness: JWT/RBAC authentication and merchant-scoped case management. Not mounted by the served app. |
+| `frontend/` | React + TypeScript dashboard (Vite). |
+| `scripts/` | Seeding, smoke tests, evaluation and release gates used by CI. |
+| `docs/` | Design and security documents; superseded status reports are in `docs/archive/`. |
+
 ## Tests
 
 ```bash

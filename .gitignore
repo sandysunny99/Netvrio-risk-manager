@@ -52,3 +52,9 @@ frontend/node_modules/
 
 # Evaluation reports (generated — not source of truth)
 evaluation/final_evaluation_report.json
+
+# Local virtual environments and scratch outputs
+.venv/
+venv/
+*_files_list.txt
+pytest_output.txt

@@ -248,13 +248,13 @@ jobs:
         run: npm run build
 
       - name: 8. Docker Multi-Stage Image Build
-        run: docker build -t razorpay-ai-risk-manager:${{ github.sha }} .
+        run: docker build -t netvrio-risk-manager:${{ github.sha }} .
 
       - name: 9. Docker Image CVE Scan (Trivy)
         # aquasecurity/trivy-action latest stable: v0.36.0 (2026-04-22)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
-          image-ref: 'razorpay-ai-risk-manager:${{ github.sha }}'
+          image-ref: 'netvrio-risk-manager:${{ github.sha }}'
           format: 'table'
           # Advisory mode (exit-code=0): reports CVEs but does NOT fail the build.
           # Reason: python:3.12-slim-bookworm base-image CVEs are upstream OS issues
@@ -268,7 +268,7 @@ jobs:
       - name: 10. Tag Image as Latest (main branch only)
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: |
-          docker tag razorpay-ai-risk-manager:${{ github.sha }} razorpay-ai-risk-manager:latest
+          docker tag netvrio-risk-manager:${{ github.sha }} netvrio-risk-manager:latest
           echo "IMAGE_TAG=${{ github.sha }}" >> $GITHUB_ENV
 
       - name: 11. Create GitHub Release (tagged commits only)

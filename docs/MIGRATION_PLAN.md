@@ -1,6 +1,6 @@
 # Migration plan: agentic Netvrio
 
-Proposed 2026-12-07. Builds on [BASELINE_AUDIT.md](BASELINE_AUDIT.md). Incremental: the current FastAPI
+Proposed 2026-12-07. Builds on [BASELINE_AUDIT.md](archive/BASELINE_AUDIT.md). Incremental: the current FastAPI
 app, SQL audit ledger and React console stay; each phase is a separate PR with tests. No live payment
 writes in any phase. Nothing here is implemented yet.
 
