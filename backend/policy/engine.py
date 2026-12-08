@@ -23,6 +23,7 @@ class PolicyEngine:
         security_validation: SecurityValidationResult,
         zombie_remediation: Optional[ActionDecision] = None,
         ml_escalation: bool = False,
+        honeytoken_hit: bool = False,
     ) -> PolicyDecision:
         """
         The Policy Engine is the ONLY component allowed to convert risk evidence into an action.
@@ -37,6 +38,17 @@ class PolicyEngine:
                 policy_id="sec_pol_v1",
                 decision=ActionDecision.BLOCK,
                 reason_codes=reason_codes,
+                evidence_ids=risk_assessment.evidence_ids,
+                correlation_id=risk_assessment.correlation_id,
+                timestamp=int(time.time())
+            )
+
+        # 1b. A planted decoy only appears in stolen data: block outright, no score needed.
+        if honeytoken_hit:
+            return PolicyDecision(
+                policy_id="honeytoken_pol_v1",
+                decision=ActionDecision.BLOCK,
+                reason_codes=["HONEYTOKEN_TRIGGERED"],
                 evidence_ids=risk_assessment.evidence_ids,
                 correlation_id=risk_assessment.correlation_id,
                 timestamp=int(time.time())

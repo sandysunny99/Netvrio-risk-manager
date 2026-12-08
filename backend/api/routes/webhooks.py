@@ -34,6 +34,7 @@ from backend.risk.zombie_card_saver import ZombieCardSaver
 from backend.runtime_env import demo_mode_enabled
 from backend.security.dlp import redact_sensitive_data
 from backend.security.hmac import verify_hmac_sha256
+from backend.security.honeytokens import matched_honeytoken, signed_with_honey_secret
 from backend.security.idempotency import get_idempotency_store
 from backend.security.pii import FREE_TEXT_FIELDS, pii_scrubber
 from backend.security.replay import verify_replay
@@ -163,6 +164,9 @@ def run_pipeline(
 
         # 1. HMAC Verification FIRST
         if not x_signature or not verify_hmac_sha256(webhook_secret, raw_body, x_signature):
+            if signed_with_honey_secret(raw_body, x_signature):
+                span.set_attribute("status", "error_honeytoken")
+                raise HTTPException(status_code=401, detail="Invalid signature (honeytoken secret)")
             span.set_attribute("status", "error_hmac")
             raise HTTPException(status_code=401, detail="Invalid signature")
 
@@ -234,6 +238,12 @@ def run_pipeline(
             risk_input["threat_matches"] = [(m.category, m.confidence) for m in ti_matches if m.indicator_type == "ip"]
             if any(m.category == "revoked_token" for m in ti_matches):
                 zombie_input["token_revoked"] = True
+
+            # 6c-bis. Honeytokens: decoy ids planted in data stores; a hit means that store leaked.
+            honeytoken_hit = matched_honeytoken([
+                payload_obj.token, payload_obj.fingerprint, raw_data.get("card_id"), raw_data.get("customer_id"),
+            ]) is not None
+            span.set_attribute("honeytoken_hit", honeytoken_hit)
 
             # 6d. Card exposure monitoring (fingerprints reported by the exposure collector)
             exposure = exposure_store.is_exposed(tenant_id, payload_obj.token, payload_obj.fingerprint)
@@ -360,6 +370,7 @@ def run_pipeline(
                     security_validation=sec_valid,
                     zombie_remediation=zombie_rem,
                     ml_escalation=ml_escalate,
+                    honeytoken_hit=honeytoken_hit,
                 )
                 if ml_assessment:
                     ml_assessment["escalated"] = "ML_SECOND_OPINION_REVIEW" in policy_decision.reason_codes
@@ -406,6 +417,7 @@ def run_pipeline(
                 "threat_intel": [m.to_dict() for m in ti_matches],
                 "ml_assessment": ml_assessment,
                 "pii_masked": sorted(pii_found),
+                "honeytoken": honeytoken_hit,
                 "zombie_signal": {
                     "impact": getattr(zombie_assessment, 'impact', None),
                     "severity": getattr(zombie_assessment, 'severity', None),
@@ -438,6 +450,7 @@ def _event_summary(result: dict, payload_meta: dict) -> dict:
         "threat": result.get("threat_intel") or [],
         "ml": result.get("ml_assessment"),
         "pii_masked": result.get("pii_masked") or [],
+        "honeytoken": bool(result.get("honeytoken")),
         "audit_id": result.get("audit_id"),
         **payload_meta,
     }
@@ -458,6 +471,8 @@ def _rejection_summary(exc: HTTPException, payload_meta: dict, correlation_id: s
 def stage_for_rejection(exc: HTTPException) -> str:
     """Map the pipeline's own rejection to the control that fired (mirrors the order in run_pipeline)."""
     detail = str(exc.detail).lower()
+    if "honeytoken" in detail:
+        return "honeytoken"
     if "signature" in detail:
         return "hmac"
     if "tenant" in detail:
