@@ -38,6 +38,7 @@ Design direction and the anti-slop delivery gate: [DESIGN.md](DESIGN.md). Full a
 11. **ML second opinion** — LightGBM with per-decision TreeSHAP reasons. Layered as rules first, model second: the model can only send an otherwise allowed payment to human review. Trained on a scenario simulator (`python -m backend.ml.train`); the model card in `backend/ml/model/` records metrics and why the bundled evaluation set is not used for training.
 12. **PII masking** — [Presidio](https://github.com/data-privacy-stack/presidio) masks cards, UPI IDs, Indian mobile numbers, Aadhaar, PAN, e-mail and IPs in customer free text before evidence, audit, the stream or any LLM; regex fallback when Presidio is not installed (`backend/requirements-privacy.txt`).
 13. **Abuse and supply-chain controls** — per-client rate limits on ingest endpoints; Bandit, pip-audit and Gitleaks in CI. WAF, CrowdSec and OpenBao guidance: [docs/EDGE_SECURITY.md](docs/EDGE_SECURITY.md).
+14. **Honeytokens** — decoy card tokens, fingerprints or customer ids (configured as SHA-256 hashes) planted in data stores; a payment carrying one is blocked with `HONEYTOKEN_TRIGGERED` and flagged on the live feed, and a webhook signed with a decoy secret is rejected as `honeytoken`. See `backend/security/honeytokens.py`.
 
 ## Run it
 
@@ -134,7 +135,7 @@ python -m pytest backend/tests -q
 cd frontend && npx vitest run
 ```
 
-* **Backend:** 373 passed / 1 skipped (live Razorpay order test needs real keys); coverage gate 81%
+* **Backend:** 378 passed / 1 skipped (live Razorpay order test needs real keys); coverage gate 81%
 * **Supply chain:** pip-audit no known vulnerabilities; Bandit 0 medium+ findings
 * **Frontend:** 24 passed; `tsc` strict + production build pass
 * **Smoke test:** `python scripts/demo_smoke_test.py` against a running API — 8/8

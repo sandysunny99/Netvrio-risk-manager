@@ -1,0 +1,48 @@
+# Baseline audit: Netvrio Risk Manager
+
+Audited 2026-12-07 at commit `297230b`, branch `claude/project-thread-fip21e`
+(github.com/sandysunny99/Netvrio-risk-manager). Served app: `backend.api.app:app`.
+`backend/app/*` is a legacy stack the served app does not import. Tests: 373 passed, 1 skipped.
+Earlier review: [RISK_HYPOTHESIS_REVIEW.md](RISK_HYPOTHESIS_REVIEW.md).
+
+## What exists and works
+
+| Area | Where | State |
+|---|---|---|
+| Signed ingress | `backend/api/routes/webhooks.py`, `razorpay.py`, `youpi.py`, `intel.py` | HMAC-SHA-256 over raw bytes, constant-time compare, strict schema, raw-PAN rejection, replay window |
+| Idempotency | `backend/security/idempotency.py` | Redis `SET NX` (in-memory in test); claim released on failure |
+| Tenant scoping | `backend/api/dependencies.py`, `routes/audit.py`, `routes/live.py` | Every query filtered by tenant; tenant comes from a header in test mode only |
+| Deterministic risk | `backend/risk/engine.py`, `risk/rules.py`, `policy/engine.py` | Additive rule score, policy thresholds (review 50, block 90) |
+| ML second opinion | `backend/ml/` | LightGBM, trained on synthetic data; can escalate to review only |
+| AI advisory | `backend/llm/` | Cites evidence IDs, cannot change the decision; IP cut to /24 |
+| Audit | `backend/audit/audit_log.py` | SHA-256 hash-chained SQL ledger, metadata only |
+| Live console | `frontend/`, `routes/live.py` (SSE) | Streams decided and rejected events per tenant |
+| Payment actions | none on the served path | No outbound payment calls |
+
+## NRM-01..NRM-17 against the code
+
+| ID | Status | Evidence |
+|---|---|---|
+| NRM-01 Fake operational data | **Confirmed** | `backend/realtime/generator.py` pushes synthetic events through the same pipeline, audit ledger and dashboard as real webhooks. Events carry a `source`, but there is no data-mode namespace and the audit summary mixes them. Gated by `NETVRIO_DEMO_MODE`. |
+| NRM-02 Signature after parsing | Not present | Raw-body verification everywhere (see review). |
+| NRM-03 Duplicates/races | **Partly confirmed** | Fixed the lost-retry bug. Dedup lives in Redis, not a DB unique constraint with an outbox; event bus is in-process. |
+| NRM-04 Out-of-order/missing events | **Confirmed** | No reconciliation or backfill against the Razorpay API. |
+| NRM-05 Cross-merchant leakage | **Partly confirmed** | Queries are scoped, but there is no real authentication: `ProductionTenantAuthProvider` returns 501, so the app only works in test mode with a self-asserted tenant header. |
+| NRM-06 Excessive credentials | Not applicable yet | The served path holds no provider API keys (only webhook secrets). Becomes relevant with NRM-04. |
+| NRM-07 Currency/time | **Confirmed** | `WebhookPayload.data` is `Dict[str, Any]`; amounts are floats (Razorpay paise converted to float rupees in `razorpay.py`). |
+| NRM-08 Unvalidated metrics | **Confirmed, documented** | 88.06% / 100% come from the legacy agent on synthetic data; scoped in `MODEL_EVALUATION.md`. No real labels exist. |
+| NRM-09 Missing input = low risk | **Confirmed** | `normalize_risk_input` defaults amount to 0.0, velocity to 1, customer to "unknown" (`webhooks.py`). |
+| NRM-10 Agent tool injection | Not applicable | The LLM has no tools. |
+| NRM-11 Privacy/secrets | Not present | Metadata-only audit, PII masking, no secrets tracked. |
+| NRM-12 Unsupported AI explanations | **Partly confirmed** | Cited evidence IDs are checked, but claims inside the explanation text are not. |
+| NRM-13 Unsafe automation | Not present | No mutation capability. |
+| NRM-14 Decision lineage | **Partly confirmed** | Hash-chained audit and OpenTelemetry exist; no per-case timeline joining receipt, decision, review and outcome. |
+| NRM-15 Stale threat intel | **Confirmed** | Feed load errors are recorded, but old indicators keep matching with no freshness flag. |
+| NRM-16 Supply chain | **Confirmed** | `backend/requirements.txt` uses `>=` ranges, no pins or hashes. CI runs Bandit, pip-audit, Gitleaks. |
+| NRM-17 Misleading outcomes | **Partly confirmed** | Analyst APPROVE/DECLINE is recorded, but there is no separate verified fraud-outcome label. |
+
+## Not verified
+
+- No Razorpay API keys or live merchant data were used. Real-data gates 1–15 of the master prompt are **blocked** until an authorized test or live account is configured locally.
+- Tazama, LangGraph, OPA and the third-party repositories named in the master prompt were not inspected; no code has been taken from them.
+- Frontend was not audited beyond its data sources.
