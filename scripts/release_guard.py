@@ -49,8 +49,8 @@ REQUIRED_FILES = [
     "frontend/src/hooks/useLiveStream.ts",
     "frontend/src/components/PipelineTimeline.tsx",
     "README.md",
-    "docs/FINAL_EVALUATION.md",
-    "docs/FINAL_READINESS.md"
+    "docs/archive/FINAL_EVALUATION.md",
+    "docs/archive/FINAL_READINESS.md"
 ]
 
 def verify_test_set_hash() -> bool:
