@@ -39,6 +39,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       go('/investigations', 'Investigations'),
       go('/agentic', 'Agentic intelligence'),
       go('/network', 'Relationship graph'),
+      go('/credentials', 'Credential protection'),
       go('/threats', 'Threat intelligence'),
       go('/ledger', 'Audit ledger'),
       go('/integrations', 'Integrations'),

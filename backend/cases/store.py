@@ -142,6 +142,32 @@ class CaseStore:
                 q = q.filter(CaseModel.severity == severity)
             return [self._case_dict(r) for r in q.order_by(CaseModel.id.desc()).limit(limit).all()]
 
+    def credential_cases(self, tenant_id: str, limit: int = 200) -> List[dict]:
+        """Cases with a credential lifecycle signal, plus their recorded remediation decisions."""
+        with self.Session() as s:
+            rows = (s.query(CaseModel).filter(CaseModel.tenant_id == tenant_id).order_by(CaseModel.id.desc())
+                    .limit(2000).all())
+            cases = [self._case_dict(r) for r in rows if (r.snapshot or {}).get("zombie")][:limit]
+            ids = [c["case_id"] for c in cases]
+            events = (s.query(CaseEventModel).filter(CaseEventModel.tenant_id == tenant_id,
+                                                     CaseEventModel.case_id.in_(ids),
+                                                     CaseEventModel.kind.in_(("approved", "rejected")))
+                      .order_by(CaseEventModel.id.asc()).all()) if ids else []
+        history: Dict[str, List[dict]] = {}
+        for e in events:
+            history.setdefault(e.case_id, []).append({"ts": e.ts, "actor": e.actor, "kind": e.kind,
+                                                       "action": (e.detail or {}).get("action")})
+        out = []
+        for c in cases:
+            snap = c.pop("snapshot")
+            z = snap.get("zombie") or {}
+            out.append({**c, "token_ref": (snap.get("entities") or {}).get("token"), "lifecycle": z.get("lifecycle"),
+                        "signals": z.get("signals", []), "zombie_severity": z.get("severity"),
+                        "recommendation": z.get("recommendation"),
+                        "reuse_count": (snap.get("observed") or {}).get("recent_reuse_count"),
+                        "remediation": history.get(c["case_id"], [])})
+        return out
+
     def counts(self, tenant_id: str) -> dict:
         with self.Session() as s:
             rows = s.query(CaseModel.status, CaseModel.severity, CaseModel.outcome).filter(

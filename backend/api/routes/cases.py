@@ -138,6 +138,22 @@ def resolve(case_id: str, body: ResolveBody, principal: Principal = Depends(_wri
 
 # ── agents ───────────────────────────────────────────────────────────────────────────────────
 
+@agents_router.get("/credentials")
+def credential_protection(principal: Principal = Depends(_reader)):
+    """Credential lifecycle workspace: Zombie Card Saver cases and what was decided about them."""
+    from backend.threat_intel.service import threat_intel
+
+    items = get_case_store().credential_cases(principal.tenant_id)
+    by_signal: dict = {}
+    for i in items:
+        for sig in i["signals"]:
+            by_signal[sig] = by_signal.get(sig, 0) + 1
+    return {"items": items, "by_signal": by_signal,
+            "learned": threat_intel.store.learned_counts(principal.tenant_id),
+            "enforcement": "Netvrio recommends; it does not revoke tokens at a gateway or issuer. "
+                           "'Revoked tokens' are tokens Netvrio itself now refuses (local deny list)."}
+
+
 @agents_router.get("/catalog")
 def agent_catalog(principal: Principal = Depends(_reader)):
     return {"agents": catalog(),

@@ -224,3 +224,18 @@ def test_corroborated_signals_are_likely_fraud():
     report = investigate(store, "tC", cid, "tester")["report"]
     assert report["disposition"] == "likely_fraud" and report["confidence"] == "high"
     assert {a["action"] for a in report["recommendation"]["actions"]} == {"keep_blocked", "recommend_token_revocation"}
+
+
+def test_credential_protection_lists_zombie_cases_with_remediation():
+    tenant = _tenant()
+    r = _post(tenant, {"amount": 900, "customer_id": "cz", "card_lifecycle": "EXPIRED"}, token="tok_dead_z")
+    _post(tenant, {"amount": 25_000, "customer_id": "cq"})  # amount-only case, no credential signal
+    assert r["case_id"]
+    run = client.post(f"/cases/{r['case_id']}/investigate", headers=_h(tenant)).json()
+    action = run["report"]["recommendation"]["actions"][0]["action"]
+    client.post(f"/cases/{r['case_id']}/approval", json={"action": action, "approve": True}, headers=_h(tenant))
+    data = client.get("/agents/credentials", headers=_h(tenant)).json()
+    assert [i["case_id"] for i in data["items"]] == [r["case_id"]]
+    item = data["items"][0]
+    assert item["lifecycle"] == "EXPIRED" and item["token_ref"].startswith("token_") and "tok_dead_z" not in json.dumps(data)
+    assert item["remediation"][0]["action"] == action and "does not revoke" in data["enforcement"]

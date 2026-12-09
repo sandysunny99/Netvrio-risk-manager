@@ -169,3 +169,20 @@ export interface FeedbackReport {
   proposals: { reason_code: string; proposal: string; why: string; requires: string }[];
   note: string;
 }
+
+export interface CredentialCase extends Omit<CaseSummary, never> {
+  token_ref: string | null;
+  lifecycle: string | null;
+  signals: string[];
+  zombie_severity: string | null;
+  recommendation: string | null;
+  reuse_count: number | null;
+  remediation: { ts: number; actor: string; kind: string; action: string | null }[];
+}
+
+export interface CredentialWorkspace {
+  items: CredentialCase[];
+  by_signal: Record<string, number>;
+  learned: { revoked_tokens: number; watched_ips: number };
+  enforcement: string;
+}

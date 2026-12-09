@@ -56,6 +56,7 @@ the verifier; it would need your approval (no PII may leave, NRM-11).
   verification, recommendation with approve/reject, evidence, related cases, timeline, notes, resolve).
 - **Agentic intelligence** (`/agentic`): execution graph from the recorded trace; click a node for its
   permitted tools, tool calls, output, errors and budget use. No node is shown as working unless the trace says so.
+- **Credential protection** (`/credentials`): Zombie Card Saver cases with lifecycle, signals, reuse, recommendation, recorded remediation and an explicit enforcement state (Netvrio recommends; it does not revoke at a gateway).
 - **Relationship graph** (`/network`): cases and entities from recent runs, type filters, search,
   neighbour highlight, and a table view of every edge.
 

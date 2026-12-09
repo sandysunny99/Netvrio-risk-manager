@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Activity, Bot, Briefcase, LayoutDashboard, Menu, Network, PanelLeftClose, PanelLeftOpen, Plug, ScrollText, Search, ShieldAlert, X } from 'lucide-react';
+import { Activity, Bot, Briefcase, CreditCard, LayoutDashboard, Menu, Network, PanelLeftClose, PanelLeftOpen, Plug, ScrollText, Search, ShieldAlert, X } from 'lucide-react';
 import { LiveProvider, useLive } from '../hooks/LiveContext';
 import { DEMO_TENANT } from '../services/api';
 import { getAuthConfig, signOut } from '../services/auth';
@@ -16,6 +16,7 @@ const NAV = [
   { to: '/investigations', label: 'Investigations', icon: Briefcase, end: false },
   { to: '/agentic', label: 'Agentic intelligence', icon: Bot, end: false },
   { to: '/network', label: 'Relationship graph', icon: Network, end: false },
+  { to: '/credentials', label: 'Credential protection', icon: CreditCard, end: false },
   { group: 'Intelligence & trust' },
   { to: '/threats', label: 'Threat intelligence', icon: ShieldAlert, end: false },
   { to: '/ledger', label: 'Audit ledger', icon: ScrollText, end: false },
@@ -111,6 +112,7 @@ const TITLES: Record<string, string> = {
   '/investigations': 'Investigations',
   '/agentic': 'Agentic intelligence',
   '/network': 'Relationship graph',
+  '/credentials': 'Credential protection',
   '/threats': 'Threat intelligence',
   '/ledger': 'Audit ledger',
   '/integrations': 'Integrations',

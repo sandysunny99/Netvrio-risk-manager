@@ -213,3 +213,5 @@ export const getAgentCatalog = async (): Promise<{ agents: AgentSpec[]; control_
 export const listAgentRuns = async (limit = 20): Promise<{ items: RunSummary[] }> => (await api.get('/agents/runs', { params: { limit } })).data;
 export const getAgentRun = async (runId: string): Promise<AgentRun> => (await api.get(`/agents/runs/${encodeURIComponent(runId)}`)).data;
 export const getAgentFeedback = async (): Promise<FeedbackReport> => (await api.get('/agents/feedback')).data;
+export const getCredentialWorkspace = async (): Promise<import('../types/cases').CredentialWorkspace> =>
+  (await api.get('/agents/credentials')).data;
