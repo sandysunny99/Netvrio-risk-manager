@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Agentic investigation** (P2, `backend/cases/`, `backend/agents/`, [docs/AGENTIC_INVESTIGATION.md](docs/AGENTIC_INVESTIGATION.md)): REVIEW and BLOCK decisions open pseudonymized fraud cases with a timeline and a separate outcome label. Eight bounded, deterministic agents (transaction risk, behavioural, credential lifecycle, threat intel, fraud network, evidence verification, investigation, response) run with tool allow-lists, step budgets, timeouts, retries, checkpoints and full traces; a feedback agent proposes rule reviews from labelled outcomes. Agents never call a gateway; approvals are recorded, not executed.
 - **Console redesign**: midnight palette with one violet accent, grouped navigation, and new Overview, Investigations, Agentic intelligence and Relationship graph pages (plain SVG graphs, no new dependencies).
+- **3D and motion layer** (`frontend/src/motion.css`, `components/motion.tsx`, no new dependencies): tilting 3D panels, count-up figures, staggered page entrances, a perspective floor grid, isometric 3D decision columns on Overview, a 3D agent pipeline with trace replay (flow only on edges whose agents both completed), and a rotatable 3D relationship graph with depth layers per entity type. All motion stops under `prefers-reduced-motion`.
 - In-memory SQLite stores (test/demo mode) now serialize sessions, so parallel requests no longer fail with 500s.
 
 ### Fixed

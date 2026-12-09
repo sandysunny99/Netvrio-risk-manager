@@ -10,6 +10,7 @@ import ReviewQueue from '../components/ReviewQueue';
 import { TrafficToggle } from '../components/TrafficControls';
 import { ControlBars, DecisionTimeline, RiskHistogram, TimelineLegend } from '../components/LiveCharts';
 import { cx, PageHeader, Panel, PanelHeader } from '../components/ui';
+import { CountUp } from '../components/motion';
 
 type Filter = 'ALL' | Verdict | 'ZOMBIE' | 'INTEL';
 
@@ -41,7 +42,7 @@ function Figure({ label, value, tone }: { label: string; value: string | number;
   return (
     <div className="min-w-[96px] px-4 py-2">
       <p className="text-xs text-ink-subtle">{label}</p>
-      <p className={cx('font-mono text-lg tabular-nums', tone ?? 'text-ink')}>{value}</p>
+      <p className={cx('font-mono text-lg tabular-nums', tone ?? 'text-ink')}>{typeof value === 'number' ? <CountUp value={value} /> : value}</p>
     </div>
   );
 }

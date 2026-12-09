@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { useReducedMotion } from '../components/motion';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getAgentRun, getCase, listAgentRuns } from '../services/api';
 import type { GraphEdge, GraphNode, RunSummary } from '../types/cases';
@@ -14,6 +15,49 @@ const TYPE_STYLE: Record<string, { fill: string; label: string }> = {
 };
 
 interface Graph { nodes: GraphNode[]; edges: GraphEdge[] }
+
+/** Each entity type sits on its own depth layer, so the 3D view separates cases from what links them. */
+const LAYER_Z: Record<string, number> = { case: 90, customer: 20, token: -20, device: -60, ip: -100 };
+const TILT = -0.42; // radians about the X axis: the graph is seen from slightly above
+const FOCAL = 900;
+
+/** Rotate about Y (sway), tilt about X, then perspective-project. Returns screen x, y, scale and depth. */
+function project(x: number, y: number, z: number, yaw: number, c: number) {
+  const x1 = x * Math.cos(yaw) + z * Math.sin(yaw);
+  const z1 = -x * Math.sin(yaw) + z * Math.cos(yaw);
+  const y2 = y * Math.cos(TILT) - z1 * Math.sin(TILT);
+  const z2 = y * Math.sin(TILT) + z1 * Math.cos(TILT);
+  const s = FOCAL / (FOCAL - z2);
+  return { x: c + x1 * s, y: c + y2 * s, s, z: z2 };
+}
+
+/** Sway angle and settle progress, driven by requestAnimationFrame. Still under reduced motion. */
+function useOrbit(paused: boolean, reset: unknown) {
+  const reduce = useReducedMotion();
+  const [state, setState] = useState({ yaw: 0.35, settle: reduce ? 1 : 0 });
+  const drag = useRef(0);
+  const t0 = useRef(0);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  useEffect(() => {
+    if (reduce || typeof requestAnimationFrame !== 'function') { setState({ yaw: 0.35 + drag.current, settle: 1 }); return; }
+    t0.current = performance.now();
+    let raf = 0;
+    let phase = 0;
+    let last = t0.current;
+    const tick = (t: number) => {
+      const dt = t - last;
+      last = t;
+      if (!pausedRef.current) phase += dt / 1000;
+      const settle = Math.min(1, (t - t0.current) / 1100);
+      setState({ yaw: 0.35 * Math.cos(phase * 0.35) + drag.current, settle: 1 - Math.pow(1 - settle, 3) });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [reduce, reset]);
+  return { ...state, drag, reduce };
+}
 
 /** Merge graphs from several runs so clusters across cases become visible. */
 function merge(graphs: Graph[]): Graph {
@@ -50,6 +94,8 @@ export default function RelationshipGraph() {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [focus, setFocus] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [hover, setHover] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<number | null>(null);
   const caseId = params.get('case');
 
   useEffect(() => {
@@ -89,12 +135,31 @@ export default function RelationshipGraph() {
 
   const size = 640;
   const pos = useMemo(() => place(visible, size), [visible]);
+  const lit = hover ?? focus;
   const neighbours = useMemo(() => {
-    if (!focus) return null;
-    const s = new Set([focus]);
-    visible.edges.forEach((e) => { if (e.source === focus) s.add(e.target); if (e.target === focus) s.add(e.source); });
+    if (!lit) return null;
+    const s = new Set([lit]);
+    visible.edges.forEach((e) => { if (e.source === lit) s.add(e.target); if (e.target === lit) s.add(e.source); });
     return s;
-  }, [focus, visible]);
+  }, [lit, visible]);
+  const orbit = useOrbit(hover !== null || dragging !== null, visible);
+  const screen = useMemo(() => {
+    const c = size / 2;
+    const out: Record<string, { x: number; y: number; s: number; z: number }> = {};
+    Object.entries(pos).forEach(([id, p]) => {
+      const n = visible.nodes.find((v) => v.id === id);
+      const k = orbit.settle;
+      out[id] = project((p.x - c) * k, (p.y - c) * k, (LAYER_Z[n?.type ?? 'case'] ?? 0) * k, orbit.yaw, c);
+    });
+    return out;
+  }, [pos, visible, orbit.yaw, orbit.settle]);
+  const painted = useMemo(() => [...visible.nodes].sort((a, b) => (screen[a.id]?.z ?? 0) - (screen[b.id]?.z ?? 0)), [visible, screen]);
+  const onDown = (e: PointerEvent<SVGSVGElement>) => { if (!orbit.reduce) setDragging(e.clientX); };
+  const onMove = (e: PointerEvent<SVGSVGElement>) => {
+    if (dragging === null) return;
+    orbit.drag.current += (e.clientX - dragging) / 260;
+    setDragging(e.clientX);
+  };
   const matchQ = (n: GraphNode) => query && (n.id.toLowerCase().includes(query.toLowerCase()) || n.label.toLowerCase().includes(query.toLowerCase()));
   const degree = (id: string) => visible.edges.filter((e) => e.source === id || e.target === id).length;
 
@@ -127,34 +192,62 @@ export default function RelationshipGraph() {
           ) : visible.nodes.length === 0 ? (
             <p className="p-6 text-sm text-ink-subtle">No graph yet. Run investigations on a few cases; links appear when cases share an entity.</p>
           ) : (
-            <svg viewBox={`0 0 ${size} ${size}`} className="mx-auto block max-h-[640px] w-full" role="img" aria-label="Relationship graph; see the table for an accessible version">
+            <div className="relative">
+            <svg viewBox={`0 0 ${size} ${size}`} className={cx('mx-auto block max-h-[640px] w-full touch-none', dragging !== null ? 'cursor-grabbing' : 'cursor-grab')} role="img" aria-label="Relationship graph in 3D; see the table for an accessible version"
+              onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => setDragging(null)} onPointerLeave={() => setDragging(null)}>
+              <defs>
+                <radialGradient id="node-shade" cx="35%" cy="30%" r="75%">
+                  <stop offset="0" stopColor="#fff" stopOpacity="0.55" />
+                  <stop offset="0.45" stopColor="#fff" stopOpacity="0" />
+                  <stop offset="1" stopColor="#000" stopOpacity="0.45" />
+                </radialGradient>
+              </defs>
+              {/* Depth rings: one per layer, so the eye can read which plane a node sits on. */}
+              {Object.entries(LAYER_Z).filter(([t]) => !hidden.has(t)).map(([t, z]) => {
+                const pts = Array.from({ length: 49 }, (_, i) => {
+                  const a = (i / 48) * Math.PI * 2;
+                  const r = (t === 'case' ? 0.4 : 0.2) * size * orbit.settle;
+                  const p = project(r * Math.cos(a), r * Math.sin(a), z * orbit.settle, orbit.yaw, size / 2);
+                  return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+                }).join(' ');
+                return <polyline key={t} points={pts} fill="none" stroke={TYPE_STYLE[t].fill} strokeOpacity={0.12} strokeDasharray="3 6" />;
+              })}
               {visible.edges.map((e, i) => {
-                const a = pos[e.source];
-                const b = pos[e.target];
+                const a = screen[e.source];
+                const b = screen[e.target];
                 if (!a || !b) return null;
                 const dim = neighbours && !(neighbours.has(e.source) && neighbours.has(e.target));
-                return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={TYPE_STYLE[e.relation]?.fill ?? '#343c4d'} strokeOpacity={dim ? 0.12 : 0.55}
-                  strokeWidth={1.5} strokeDasharray={e.basis === 'inferred' ? '4 4' : undefined} />;
+                const depthFade = 0.35 + 0.65 * Math.min(1, Math.max(0, ((a.z + b.z) / 2 + 160) / 320));
+                return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={TYPE_STYLE[e.relation]?.fill ?? '#343c4d'} strokeOpacity={(dim ? 0.1 : 0.6) * depthFade}
+                  strokeWidth={1.5 * ((a.s + b.s) / 2)} strokeDasharray={e.basis === 'inferred' ? '4 4' : undefined} />;
               })}
-              {visible.nodes.map((n) => {
-                const p = pos[n.id];
+              {painted.map((n) => {
+                const p = screen[n.id];
                 if (!p) return null;
-                const s = TYPE_STYLE[n.type] ?? TYPE_STYLE.case;
+                const st = TYPE_STYLE[n.type] ?? TYPE_STYLE.case;
                 const dim = neighbours && !neighbours.has(n.id);
-                const r = n.type === 'case' ? 9 : 6 + Math.min(8, degree(n.id) * 1.5);
+                const r = (n.type === 'case' ? 9 : 6 + Math.min(8, degree(n.id) * 1.5)) * p.s;
+                const fog = 0.45 + 0.55 * Math.min(1, Math.max(0, (p.z + 160) / 320));
                 return (
-                  <g key={n.id} transform={`translate(${p.x} ${p.y})`} opacity={dim ? 0.25 : 1} className="cursor-pointer"
-                    onClick={() => setFocus(focus === n.id ? null : n.id)}>
-                    <title>{`${s.label} ${n.id}${n.decision ? ` · ${n.decision}` : ''} · ${degree(n.id)} link(s)`}</title>
+                  <g key={n.id} transform={`translate(${p.x} ${p.y})`} opacity={(dim ? 0.2 : 1) * fog} className="cursor-pointer"
+                    onClick={() => setFocus(focus === n.id ? null : n.id)} onPointerEnter={() => setHover(n.id)} onPointerLeave={() => setHover(null)}>
+                    <title>{`${st.label} ${n.id}${n.decision ? ` · ${n.decision}` : ''} · ${degree(n.id)} link(s)`}</title>
+                    <ellipse cy={r + 3} rx={r * 0.9} ry={r * 0.28} fill="#000" fillOpacity={0.35} />
                     {matchQ(n) && <circle r={r + 6} fill="none" stroke="#e9ebf1" strokeWidth={1.5} />}
-                    <circle r={r} fill={s.fill} fillOpacity={n.type === 'case' ? 0.9 : 0.75} stroke={focus === n.id ? '#e9ebf1' : '#0a0c11'} strokeWidth={2} />
-                    {(n.type === 'case' || degree(n.id) > 1) && (
-                      <text y={-r - 5} textAnchor="middle" className="fill-ink-muted font-mono text-[9px]">{n.type === 'case' ? n.id.slice(-8) : n.label.length > 16 ? `${n.label.slice(0, 14)}…` : n.label}</text>
+                    {lit === n.id && <circle r={r + 4} fill="none" stroke={st.fill} strokeWidth={1.5} className="halo" />}
+                    <circle r={r} fill={st.fill} stroke={focus === n.id ? '#e9ebf1' : '#0a0c11'} strokeWidth={1.5} />
+                    <circle r={r} fill="url(#node-shade)" />
+                    {(n.type === 'case' || degree(n.id) > 1 || lit === n.id) && (
+                      <text y={-r - 5} textAnchor="middle" className="pointer-events-none fill-ink-muted font-mono text-[9px]">{n.type === 'case' ? n.id.slice(-8) : n.label.length > 16 ? `${n.label.slice(0, 14)}…` : n.label}</text>
                     )}
                   </g>
                 );
               })}
             </svg>
+            <p className="pointer-events-none absolute bottom-2 left-3 text-[11px] text-ink-subtle">
+              {orbit.reduce ? 'Reduced motion: static view.' : 'Drag to turn. Hover a node to pause and trace its links.'} Depth layers: cases in front, then customers, tokens, devices, IP blocks.
+            </p>
+            </div>
           )}
         </Panel>
 

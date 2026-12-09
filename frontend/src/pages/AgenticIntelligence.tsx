@@ -135,6 +135,8 @@ export default function AgenticIntelligence() {
             <div className="mt-3 flex flex-wrap gap-4 text-xs text-ink-subtle">
               {Object.entries(AGENT_STATUS_STYLE).map(([k, v]) => <span key={k} className={v.text}>● {v.label}</span>)}
               <span>Dashed edge: upstream not finished</span>
+              <span className="text-accent">Moving light: both agents completed in this run</span>
+              <span>Replay re-plays the recorded order; it does not re-run agents</span>
             </div>
           </div>
           <div className="border-t border-line">{spec ? <AgentDetail spec={spec} run={run} /> : null}</div>

@@ -84,3 +84,14 @@ Status claims are measured in the browser (API responding, stream connected) or 
 - **Investigation workspace**: split pane (queue / case). Findings carry a strength dot (red strong, amber moderate, grey weak, violet context) and evidence-id chips; the verifier result sits next to the disposition.
 - **Relationship graph**: entities on an inner ring, cases on an outer ring, colour by entity type, with a table view of every edge for accessibility.
 - **Motion**: one 220 ms fade-up when a case opens; still off under `prefers-reduced-motion`.
+
+## 3D and motion (Dec 2026)
+
+No animation or 3D library: CSS 3D transforms, SVG and `requestAnimationFrame` only (decision of Dec 9). Code lives in `frontend/src/motion.css` and `frontend/src/components/motion.tsx`.
+
+- **Depth:** every `Panel` carries a lit top edge and a soft shadow (`.depth`). Key figures sit on `Tilt` cards that lean toward the pointer, with a violet sheen.
+- **Entrance:** each page's blocks rise in sequence (`.page-enter`), list rows stagger (`.stagger`), and numbers ease to new values (`CountUp`). Count-up animates a real value. It never shows a number that was not recorded.
+- **Overview:** isometric 3D columns for allowed, review, blocked and rejected counts in the live buffer.
+- **Agent pipeline:** agents are slabs on a tilted stage that flattens on hover for reading. Nodes appear in recorded trace order, and **Replay** re-plays that order without re-running anything. Light flows along an edge only when both agents completed, and the halo pulses only on a recorded `running` status.
+- **Relationship graph:** each entity type has its own depth layer. The graph sways slowly, pauses on hover, and turns by dragging. The table beside it stays the accessible view.
+- **Reduced motion:** with `prefers-reduced-motion`, every animation, tilt and sway is off and the views are static.
