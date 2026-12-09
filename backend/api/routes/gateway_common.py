@@ -14,10 +14,11 @@ import uuid
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from backend.api.data_mode import resolve_data_mode
 from backend.api.dependencies import get_webhook_secret
 from backend.api.routes.webhooks import process_and_publish
+from backend.ingest.inbox import InboxKey, get_inbox
 from backend.runtime_env import is_production, is_test_env
-from backend.security.idempotency import get_idempotency_store
 
 DEMO_TENANT = "tenant_123"
 
@@ -45,7 +46,8 @@ def tenant_for_status(env_var: str):
 
 
 def run_gateway_event(normalized: dict, tenant_id: str, request: Request, source: str, scenario: str) -> JSONResponse:
-    if get_idempotency_store().has_seen(normalized["event_id"], tenant_id):
+    key = InboxKey(source, resolve_data_mode(source).value, tenant_id, normalized["event_id"])
+    if get_inbox().is_decided(key):
         return JSONResponse({"status": "duplicate", "event_id": normalized["event_id"]})
     internal_secret = get_webhook_secret()
     body = json.dumps(normalized, separators=(",", ":")).encode("utf-8")

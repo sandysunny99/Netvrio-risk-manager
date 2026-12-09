@@ -82,4 +82,4 @@ network or AI calls. Full numbers are in `evaluation/served_pipeline_report*.jso
 
 - Real or anonymised transaction data, chronological splits, calibration, or a cost-weighted loss.
 - Live AI-provider behaviour (it is advisory and does not change decisions).
-- Throughput under concurrency, and the Redis-backed idempotency path.
+- Throughput under concurrency, and the durable inbox under multi-worker load.
