@@ -103,6 +103,7 @@ Set `YOUPI_WEBHOOK_SECRET` (optionally `YOUPI_REQUIRE_V2=true`, `YOUPI_TENANT_ID
 | `WEBHOOK_SECRET` | Internal webhook HMAC secret (a dummy is used only when `NETVRIO_ENV=test`). |
 | `RAZORPAY_WEBHOOK_SECRET` / `RAZORPAY_TENANT_ID` | Razorpay adapter. Outside test mode a missing tenant id returns 503 instead of filing events under the demo tenant. |
 | `YOUPI_WEBHOOK_SECRET` / `YOUPI_REQUIRE_V2` / `YOUPI_TENANT_ID` | YouPI-PG adapter (same tenant rule). |
+| `RAZORPAY_MODE` / `YOUPI_MODE` / `NETVRIO_INGEST_DATA_MODE` | Data-mode labels ([docs/DATA_MODES.md](docs/DATA_MODES.md)). Gateways default to `test` (labelled `provider_test`); set `live` only for a live account. Direct ingestion is `test_fixture` in test mode, otherwise `NETVRIO_INGEST_DATA_MODE` (default `live_observed`). |
 | `EXPOSURE_FEED_SECRET` / `FINGERPRINT_HMAC_SECRET` | Card exposure ingestion and the shared card-fingerprint key. |
 | `NETVRIO_LLM_CHAIN` / `NETVRIO_LLM_SCOPE` / `NETVRIO_LLM_MAX_PER_MIN` | AI provider order (Groq, Cloudflare, Gemini, NVIDIA, Hugging Face, Grok), which payments get an AI note (`flagged` or `all`) and the per-minute call budget. Keys: `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `HF_API_KEY`/`HF_TOKEN`, `GROK_API_KEY`. |
 | `ABUSE_CH_AUTH_KEY` / `OTX_API_KEY` | abuse.ch ThreatFox and AlienVault OTX feeds (Feodo Tracker, Spamhaus DROP and Tor need no key). |

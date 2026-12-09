@@ -5,7 +5,7 @@ import { LiveEvent } from '../types/api';
 import { eventLabel, formatInr } from '../utils/liveMetrics';
 import PipelineTimeline, { allPassed, failedAt, StageId, StageStatus } from './PipelineTimeline';
 import RiskGauge from './RiskGauge';
-import { VerdictTag } from './LiveFeed';
+import { MODE_LABEL, VerdictTag } from './LiveFeed';
 import { Notice, RiskLevelTag } from './ui';
 
 const INGRESS: StageId[] = ['hmac', 'schema', 'tenant', 'pan', 'replay', 'idempotency'];
@@ -46,7 +46,10 @@ export default function EventDrawer({ event, onClose }: { event: LiveEvent | nul
       <aside className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-line-strong bg-surface shadow-2xl">
         <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div>
-            <p className="text-xs text-ink-subtle">Event from {event.source}</p>
+            <p className="text-xs text-ink-subtle">
+              Event from {event.source}
+              {event.data_mode && <> · {MODE_LABEL[event.data_mode] ?? event.data_mode}</>}
+            </p>
             <h2 className="mt-0.5 text-base font-semibold text-ink">{eventLabel(event)}</h2>
           </div>
           <div className="flex items-center gap-3">
@@ -69,6 +72,9 @@ export default function EventDrawer({ event, onClose }: { event: LiveEvent | nul
                 <Field label="Decision">{event.decision}</Field>
                 <Field label="Risk level"><RiskLevelTag level={event.risk_level} /></Field>
                 <Field label="Factors">{event.risk_factors?.length ? event.risk_factors.join(', ').replace(/_/g, ' ') : 'None'}</Field>
+                {event.missing_inputs?.length ? (
+                  <Field label="Missing inputs">{event.missing_inputs.join(', ').replace(/_/g, ' ')}</Field>
+                ) : null}
               </dl>
             </div>
           )}

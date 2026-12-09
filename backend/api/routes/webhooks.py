@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from backend.api.data_mode import DataMode, resolve_data_mode
 from backend.api.dependencies import get_webhook_secret, require_roles
 from backend.api.models import WebhookPayload
 from backend.api.ratelimit import ingest_limit, limiter
@@ -100,14 +101,22 @@ async def sign_demo_payload(payload: DemoWebhookPayload):
     }
 
 
+def _count(value) -> int:
+    """A caller-supplied velocity hint; anything that is not a non-negative number counts as no hint."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return 0
+    return int(value)
+
+
 def normalize_risk_input(payload_obj: WebhookPayload, safe_payload: dict) -> dict:
     data = safe_payload.get("data", {})
     return {
         "event_id": payload_obj.event_id,
         "merchant_id": payload_obj.merchant_id,
-        "customer_id": data.get("customer_id", "unknown"),
-        "amount": data.get("amount") if data.get("amount") is not None else 0.0,
-        "velocity_1h": data.get("velocity_1h") if data.get("velocity_1h") is not None else 1
+        # Missing values stay None: the risk engine reports them as missing inputs (NRM-09).
+        "customer_id": data.get("customer_id") or None,
+        "amount": data.get("amount"),
+        "velocity_1h": _count(data.get("velocity_1h")),
     }
 
 def normalize_zombie_input(payload_obj: WebhookPayload, safe_payload: dict) -> dict:
@@ -126,8 +135,8 @@ def normalize_evidence_input(payload_obj: WebhookPayload, safe_payload: dict) ->
         "event_id": payload_obj.event_id,
         "merchant_id": payload_obj.merchant_id,
         "timestamp": payload_obj.timestamp,
-        "amount": data.get("amount") if data.get("amount") is not None else 0.0,
-        "currency": data.get("currency", "USD"),
+        "amount": data.get("amount"),
+        "currency": data.get("currency"),
         "ip_address": data.get("ip_address"),
         "note": data.get("note")
     }
@@ -153,14 +162,17 @@ def run_pipeline(
     tenant_id: str,
     webhook_secret: str,
     correlation_id: str,
+    data_mode: Optional[DataMode] = None,
 ) -> dict:
     """The single protected decision path. Raises HTTPException on any ingress-security failure.
 
     Used by the HTTP webhook route, the live traffic generator and the Razorpay adapter so every
     event — synthetic or real — goes through identical controls.
     """
+    data_mode = data_mode or resolve_data_mode("api")
     with tracer.start_as_current_span("process_payment_webhook", record_exception=False) as span:
         span.set_attribute("tenant_id", tenant_id)
+        span.set_attribute("data_mode", data_mode.value)
         span.set_attribute("correlation_id", correlation_id)
 
         # 1. HMAC Verification FIRST
@@ -395,6 +407,7 @@ def run_pipeline(
                     "correlation_id": correlation_id,
                     "timestamp": int(time.time()),
                     "record_type": "decision",
+                    "data_mode": data_mode.value,
                     "decision": policy_decision.decision,
                     "reason_codes": policy_decision.reason_codes,
                     "risk_score": risk_assessment.risk_score,
@@ -402,6 +415,7 @@ def run_pipeline(
                     "zombie_detected": len(getattr(zombie_assessment, "signals", [])) > 0,
                     "threat_matches": [{"source": m.source, "category": m.category} for m in ti_matches],
                     "ml_probability": ml_assessment["probability"] if ml_assessment else None,
+                    "missing_inputs": list(risk_assessment.missing_inputs),
                 }
                 audit_hash = audit_repo.append_record(audit_record)
 
@@ -411,6 +425,7 @@ def run_pipeline(
                 "correlation_id": correlation_id,
                 "event_id": event_id,
                 "decision": policy_decision.decision,
+                "data_mode": data_mode.value,
                 "risk_assessment": risk_assessment.model_dump(),
                 "evidence_ids": risk_assessment.evidence_ids,
                 "audit_id": audit_record["audit_id"],
@@ -442,6 +457,8 @@ def _event_summary(result: dict, payload_meta: dict) -> dict:
         "event_id": result.get("event_id"),
         "correlation_id": result.get("correlation_id"),
         "decision": result.get("decision"),
+        "data_mode": result.get("data_mode"),
+        "missing_inputs": risk.get("missing_inputs") or [],
         "risk_score": risk.get("risk_score"),
         "risk_level": risk.get("risk_level"),
         "risk_factors": [f.get("name") for f in risk.get("risk_factors", [])],
@@ -518,11 +535,12 @@ def process_and_publish(
 ) -> dict:
     """run_pipeline + publish the outcome (decision or rejection) to the real-time event bus."""
     started = time.perf_counter()
-    meta = {**_safe_payload_meta(raw_body), "source": source}
+    data_mode = resolve_data_mode(source)
+    meta = {**_safe_payload_meta(raw_body), "source": source, "data_mode": data_mode.value}
     if scenario:
         meta["scenario"] = scenario
     try:
-        result = run_pipeline(raw_body, x_signature, tenant_id, webhook_secret, correlation_id)
+        result = run_pipeline(raw_body, x_signature, tenant_id, webhook_secret, correlation_id, data_mode)
     except HTTPException as exc:
         event = _rejection_summary(exc, meta, correlation_id)
         event["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)

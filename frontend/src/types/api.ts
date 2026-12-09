@@ -102,7 +102,13 @@ export interface AuditList {
   items: AuditSummaryItem[];
 }
 
+/** Server-assigned origin of an event; synthetic and sandbox traffic never count as observed data. */
+export type DataMode = 'live_observed' | 'provider_test' | 'test_fixture' | 'unlabelled';
+
 export interface AuditStats {
+  data_mode: DataMode | 'all';
+  by_mode: Record<DataMode, number>;
+  mixed_modes: boolean;
   total: number;
   decisions: Record<'ALLOW' | 'REVIEW' | 'BLOCK' | 'QUARANTINE', number>;
   zombie_detected: number;
@@ -117,6 +123,7 @@ export interface LiveEvent {
   tenant_id: string;
   source: 'generator' | 'api' | 'razorpay' | string;
   scenario?: string;
+  data_mode?: DataMode;
   outcome: 'DECIDED' | 'REJECTED' | 'RESOLVED' | 'EXPOSURE';
   event_id?: string | null;
   correlation_id?: string;
@@ -129,6 +136,7 @@ export interface LiveEvent {
   risk_score?: number;
   risk_level?: string;
   risk_factors?: string[];
+  missing_inputs?: string[];
   zombie?: ZombieSignal | null;
   ai_provider?: string;
   audit_id?: string;
