@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getLiveSnapshot, liveStreamUrl } from '../services/api';
+import { getLiveSnapshot, openLiveStreamUrl } from '../services/api';
 import { GeneratorStatus, LiveEvent } from '../types/api';
 
 export type StreamState = 'connecting' | 'live' | 'reconnecting' | 'offline';
@@ -46,10 +46,11 @@ export function useLiveStream() {
       };
     }
 
-    const es = new EventSource(liveStreamUrl());
-    es.onopen = () => setState('live');
-    es.onerror = () => setState(es.readyState === EventSource.CLOSED ? 'offline' : 'reconnecting');
-    es.addEventListener('decision', (msg) => {
+    let es: EventSource | null = null;
+    let retryTimer: number | undefined;
+    let attempt = 0;
+
+    const onDecision = (msg: Event) => {
       let ev: LiveEvent;
       try {
         ev = JSON.parse((msg as MessageEvent<string>).data);
@@ -62,11 +63,49 @@ export function useLiveStream() {
       } else {
         setEvents((prev) => mergeNewestFirst(prev, [ev]));
       }
-    });
+    };
+
+    // EventSource retries a dropped connection with the same URL. A stream ticket expires after
+    // 60 s, so when the browser gives up (CLOSED) we fetch a fresh URL and reconnect with backoff.
+    const scheduleReconnect = () => {
+      if (closed) return;
+      attempt += 1;
+      setState('reconnecting');
+      retryTimer = window.setTimeout(connect, Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5)));
+    };
+
+    const connect = async () => {
+      if (closed) return;
+      let url: string;
+      try {
+        url = await openLiveStreamUrl();
+      } catch {
+        scheduleReconnect();
+        return;
+      }
+      if (closed) return;
+      const source = new EventSource(url);
+      es = source;
+      source.onopen = () => {
+        attempt = 0;
+        setState('live');
+      };
+      source.onerror = () => {
+        if (source.readyState === EventSource.CLOSED) {
+          source.close();
+          scheduleReconnect();
+        } else {
+          setState('reconnecting');
+        }
+      };
+      source.addEventListener('decision', onDecision);
+    };
+    void connect();
 
     return () => {
       closed = true;
-      es.close();
+      window.clearTimeout(retryTimer);
+      es?.close();
     };
   }, []);
 

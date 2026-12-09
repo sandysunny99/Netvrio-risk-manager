@@ -12,7 +12,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 
 from backend.api.ratelimit import limiter, rate_limit_exceeded
-from backend.api.routes import audit, cases, health, intel, live, razorpay, risk, webhooks, youpi
+from backend.api.routes import audit, auth_config, cases, health, intel, live, razorpay, risk, webhooks, youpi
+from backend.api.routes.auth_config import oidc_issuer_origin
 from backend.ml.scorer import ml_scorer
 from backend.observability.middleware import SecurityObservabilityMiddleware
 from backend.realtime.generator import all_generators, get_generator
@@ -40,10 +41,14 @@ app.add_exception_handler(RateLimitExceeded, rate_limit_exceeded)
 
 # Swagger/ReDoc pull their assets from a CDN, so they get a relaxed CSP.
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
-_STRICT_CSP = (
-    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
-    "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-)
+def _strict_csp() -> str:
+    # The console fetches OIDC discovery and exchanges its code at the identity provider.
+    idp = oidc_issuer_origin()
+    connect = "'self'" + (f" {idp}" if idp else "")
+    return (
+        "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+        f"connect-src {connect}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    )
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -53,7 +58,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         if not request.url.path.startswith(_DOCS_PATHS):
-            response.headers["Content-Security-Policy"] = _STRICT_CSP
+            response.headers["Content-Security-Policy"] = _strict_csp()
         return response
 
 
@@ -87,6 +92,7 @@ app.add_middleware(
 )
 
 app.include_router(health.router, prefix="/health", tags=["Health"])
+app.include_router(auth_config.router, prefix="/auth", tags=["Auth"])
 app.include_router(webhooks.router, prefix="/webhooks", tags=["Webhooks"])
 app.include_router(risk.router, prefix="/risk", tags=["Risk"])
 app.include_router(cases.router, prefix="/cases", tags=["Cases"])
@@ -100,7 +106,7 @@ app.include_router(youpi.router, prefix="/integrations/youpi", tags=["YouPI-PG"]
 # ── Optional: serve the built dashboard (single-container deploys) ──────────
 # Frontend routes deliberately avoid the API prefixes (/health, /audit, ...).
 _DIST = Path(os.environ.get("NETVRIO_FRONTEND_DIST", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
-_SPA_ROUTES = ("/", "/threats", "/ledger", "/integrations")
+_SPA_ROUTES = ("/", "/threats", "/ledger", "/integrations", "/signin/callback")
 
 if (_DIST / "index.html").is_file():
     if (_DIST / "assets").is_dir():

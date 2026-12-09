@@ -97,6 +97,7 @@ Set `YOUPI_WEBHOOK_SECRET` (optionally `YOUPI_REQUIRE_V2=true`, `YOUPI_TENANT_ID
 | `NETVRIO_JWT_ISSUER` / `NETVRIO_JWT_AUDIENCE` | Required outside test mode. Every API call needs `Authorization: Bearer <JWT>`; signature, `iss`, `aud`, `exp`, `iat` and `sub` are checked, and the tenant comes from the token. Missing settings return 503. See [docs/AUTH.md](docs/AUTH.md). |
 | `NETVRIO_JWT_JWKS_URL` or `NETVRIO_JWT_HS256_SECRET` | Exactly one: an OIDC provider's HTTPS JWKS endpoint (RS/ES/PS algorithms, e.g. Keycloak), or a shared secret of at least 32 bytes. |
 | `NETVRIO_JWT_TENANT_CLAIM` / `NETVRIO_JWT_ROLES_CLAIM` | Claim names (defaults `tenant_id`, `roles`; dotted paths such as `realm_access.roles` work). Roles: `analyst`, `auditor`, `policy_admin`, `ingest`, `admin`. |
+| `NETVRIO_OIDC_CLIENT_ID` / `NETVRIO_OIDC_SCOPE` | Console sign-in (OIDC authorization code + PKCE, public client) against `NETVRIO_JWT_ISSUER`. Without the client id, production shows "Sign-in is not configured". |
 | `NETVRIO_STREAM_TICKET_SECRET` | Key for the 60-second SSE stream tickets; set it when running more than one API instance. |
 | `NETVRIO_DEMO_MODE` | `true` enables the synthetic traffic generator and demo signer. |
 | `NETVRIO_LIVE_AUTOSTART` | `true` starts synthetic traffic at boot. |
@@ -147,8 +148,7 @@ cd frontend && npx vitest run
 
 ## Limitations
 This is a prototype. The API validates JWT bearer tokens outside test mode, but it has **not been tested against a
-live identity provider**, and the React console still signs in with the demo tenant header only, so it works in test
-mode only. The event bus and
+live identity provider**. The console signs in with OIDC + PKCE outside test mode (no refresh tokens yet). The event bus and
 behavioural windows are in-process (single worker), the audit ledger uses SQLite, and live AI providers are
 **not verified**. Synthetic traffic and Razorpay test mode only — no real cardholder data.
 

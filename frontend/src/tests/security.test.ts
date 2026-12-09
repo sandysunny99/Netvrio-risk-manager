@@ -41,11 +41,16 @@ describe('Frontend Source Security Constraints', () => {
         let foundViolations = false;
         
         for (const file of files) {
-            // Ignore the test file itself
-            if (file.includes('security.test.ts')) continue;
+            // Product code only: tests may seed browser storage to exercise the code under test.
+            if (/\.test\.tsx?$/.test(file)) continue;
             
             const content = fs.readFileSync(file, 'utf-8');
-            if (content.includes('localStorage.setItem') || content.includes('sessionStorage.setItem')) {
+            // One documented exception: services/auth.ts keeps the single-use PKCE transaction
+            // (never a token) in sessionStorage across the identity-provider redirect.
+            const pkceOnly = file.endsWith('services/auth.ts')
+                && (content.match(/sessionStorage\.setItem/g) || []).length === 1
+                && content.includes('sessionStorage.setItem(PENDING_KEY,');
+            if (content.includes('localStorage.setItem') || (content.includes('sessionStorage.setItem') && !pkceOnly)) {
                 foundViolations = true;
                 console.error(`Violation in ${file}: Browser persistence APIs used.`);
             }
