@@ -9,8 +9,9 @@
 > with `pytest backend/tests/test_two_layer_metrics.py`: at T=40, TP 59 / FP 0 / TN 233 / FN 8, so recall
 > 88.06% (Wilson 95% CI 78.2–93.8%) and precision 100% (95% CI 93.9–100%, from 59 positive calls).
 > - They score the legacy `backend/app` agent (`app.agent.risk_agent.RiskManagerAgent`), **not** the
->   served pipeline (`backend.api.app` → `backend.risk.engine`). No equivalent number exists yet for
->   the served pipeline.
+>   served pipeline (`backend.api.app` → `backend.risk.engine`). The served pipeline's numbers on the
+>   same split are in [SERVED_PIPELINE_EVALUATION.md](SERVED_PIPELINE_EVALUATION.md) (review-or-block:
+>   precision 46.7–51.7%, recall 73.1–89.6%, FPR 24.0%, depending on the exposure feed).
 > - The data is synthetic: `evaluation/generate_dataset.py` (seed 42) draws each record's features
 >   from its label's scenario, so the rules and the data come from the same author's assumptions.
 >   The split is a random i.i.d. split, not by time or merchant.

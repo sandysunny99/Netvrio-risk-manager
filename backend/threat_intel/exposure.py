@@ -14,6 +14,7 @@ Matching works two ways:
 """
 from collections import defaultdict, deque
 from dataclasses import dataclass
+import os
 import re
 import threading
 import time
@@ -21,6 +22,18 @@ from typing import Deque, Dict, List, Optional, Set, Tuple
 
 FINGERPRINT_RE = re.compile(r"^fp_[0-9a-f]{16}$")
 MAX_LINKS = 500_000
+
+
+def exposure_trust_min() -> float:
+    """Minimum exposure-report confidence treated as a confirmed compromise (default 0.8).
+
+    At or above it a match revokes linked tokens and blocks the payment; below it the match is
+    evidence only (shown on the event and used as an ML feature).
+    """
+    try:
+        return min(1.0, max(0.0, float(os.getenv("NETVRIO_EXPOSURE_TRUST_MIN", "0.8"))))
+    except ValueError:
+        return 0.8
 
 
 @dataclass(frozen=True)
@@ -60,8 +73,12 @@ class ExposureStore:
                 fp = self._token_fp.get((tenant_id, token))
             return self._exposed.get(fp) if fp else None
 
-    def report(self, findings: List[dict], source: str) -> Tuple[int, Dict[str, List[str]]]:
-        """Record findings. Returns (new_count, {tenant: [tokens to revoke]})."""
+    def report(self, findings: List[dict], source: str,
+               revoke_min_confidence: float = 0.0) -> Tuple[int, Dict[str, List[str]]]:
+        """Record findings. Returns (new_count, {tenant: [tokens to revoke]}).
+
+        Only findings at or above `revoke_min_confidence` put linked tokens up for revocation.
+        """
         now = int(time.time())
         new = 0
         to_revoke: Dict[str, List[str]] = defaultdict(list)
@@ -72,6 +89,8 @@ class ExposureStore:
                     new += 1
                 self._exposed[fp] = Exposure(fp, source, f.get("reference", ""), int(f.get("observed_at") or now),
                                              float(f.get("confidence", 0.9)), now)
+                if float(f.get("confidence", 0.9)) < revoke_min_confidence:
+                    continue
                 for (tenant, linked_fp), tokens in self._fp_tokens.items():
                     if linked_fp == fp:
                         to_revoke[tenant].extend(sorted(tokens))

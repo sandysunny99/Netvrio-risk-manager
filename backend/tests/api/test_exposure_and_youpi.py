@@ -109,6 +109,34 @@ def test_exposure_report_revokes_linked_tokens_and_blocks_next_use(monkeypatch):
     assert fresh["decision"] == "BLOCK" and fresh["zombie_signal"]["recommendation"] == "REVOKE_TOKEN"
 
 
+def test_low_confidence_exposure_is_evidence_not_a_block(monkeypatch):
+    """An unverified sighting (below NETVRIO_EXPOSURE_TRUST_MIN) neither revokes nor blocks."""
+    monkeypatch.setenv("EXPOSURE_FEED_SECRET", FEED_SECRET)
+    tenant = _tenant()
+    fp = "fp_" + uuid.uuid4().hex[:16]
+    token = f"tok_{uuid.uuid4().hex[:8]}"
+    assert _post(tenant, {"amount": 100}, token=token, fingerprint=fp).json()["decision"] == "ALLOW"
+
+    resp = _report([{"fingerprint": fp, "reference": "unverified paste", "confidence": 0.3}])
+    assert resp.json() == {"accepted": 1, "new": 1, "tokens_revoked": 0}
+
+    again = _post(tenant, {"amount": 100}, token=token, fingerprint=fp).json()
+    assert again["decision"] == "ALLOW"
+    assert again["zombie_signal"] is None
+    # The sighting is still visible as evidence on the decision.
+    assert any(m["category"] == "card_exposed" and m["confidence"] == 0.3 for m in again["threat_intel"])
+
+
+def test_exposure_trust_threshold_is_configurable(monkeypatch):
+    monkeypatch.setenv("EXPOSURE_FEED_SECRET", FEED_SECRET)
+    monkeypatch.setenv("NETVRIO_EXPOSURE_TRUST_MIN", "0.25")
+    tenant = _tenant()
+    fp = "fp_" + uuid.uuid4().hex[:16]
+    _report([{"fingerprint": fp, "reference": "paste", "confidence": 0.3}])
+    blocked = _post(tenant, {"amount": 100}, token=f"tok_{uuid.uuid4().hex[:8]}", fingerprint=fp).json()
+    assert blocked["decision"] == "BLOCK"
+
+
 def test_exposure_ingestion_rejects_bad_auth_stale_and_pan_like_data(monkeypatch):
     monkeypatch.setenv("EXPOSURE_FEED_SECRET", FEED_SECRET)
     fp = "fp_" + "ab" * 8

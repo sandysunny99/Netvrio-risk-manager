@@ -41,7 +41,7 @@ from backend.security.idempotency import get_idempotency_store
 from backend.security.pii import FREE_TEXT_FIELDS, pii_scrubber
 from backend.security.replay import verify_replay
 from backend.security.tenant import TenantContext
-from backend.threat_intel.exposure import exposure_store
+from backend.threat_intel.exposure import exposure_store, exposure_trust_min
 from backend.threat_intel.service import threat_intel
 from backend.threat_intel.store import ThreatMatch
 
@@ -261,7 +261,10 @@ def run_pipeline(
             # 6d. Card exposure monitoring (fingerprints reported by the exposure collector)
             exposure = exposure_store.is_exposed(tenant_id, payload_obj.token, payload_obj.fingerprint)
             if exposure:
-                zombie_input["trusted_compromise_assertion"] = True
+                # Only a confident report counts as a compromise (revoke + block). A low-confidence
+                # sighting, e.g. an unverified paste, stays evidence: it is shown and feeds the ML score.
+                if exposure.confidence >= exposure_trust_min():
+                    zombie_input["trusted_compromise_assertion"] = True
                 ti_matches.append(ThreatMatch("card", exposure.fingerprint[:7] + "…", exposure.source,
                                               "card_exposed", exposure.confidence))
             exposure_store.link(tenant_id, payload_obj.token, payload_obj.fingerprint)

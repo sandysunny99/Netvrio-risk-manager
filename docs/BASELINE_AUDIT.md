@@ -30,7 +30,7 @@ Earlier review: [RISK_HYPOTHESIS_REVIEW.md](RISK_HYPOTHESIS_REVIEW.md).
 | NRM-05 Cross-merchant leakage | **Partly confirmed → API fixed** | Was: `ProductionTenantAuthProvider` returned 501, so only the self-asserted test header worked. Now: JWT/OIDC bearer auth, tenant from the token, per-route roles ([AUTH.md](AUTH.md)). Open: console sign-in, real IdP test. |
 | NRM-06 Excessive credentials | Not applicable yet | The served path holds no provider API keys (only webhook secrets). Becomes relevant with NRM-04. |
 | NRM-07 Currency/time | **Confirmed** | `WebhookPayload.data` is `Dict[str, Any]`; amounts are floats (Razorpay paise converted to float rupees in `razorpay.py`). |
-| NRM-08 Unvalidated metrics | **Confirmed, documented** | 88.06% / 100% come from the legacy agent on synthetic data; scoped in `MODEL_EVALUATION.md`. No real labels exist. |
+| NRM-08 Unvalidated metrics | **Confirmed → served pipeline now benchmarked** ([SERVED_PIPELINE_EVALUATION.md](SERVED_PIPELINE_EVALUATION.md), still synthetic); was: | 88.06% / 100% come from the legacy agent on synthetic data; scoped in `MODEL_EVALUATION.md`. No real labels exist. |
 | NRM-09 Missing input = low risk | **Confirmed → fixed** (missing amount forces REVIEW; [DATA_MODES.md](DATA_MODES.md)); was: | `normalize_risk_input` defaults amount to 0.0, velocity to 1, customer to "unknown" (`webhooks.py`). |
 | NRM-10 Agent tool injection | Not applicable | The LLM has no tools. |
 | NRM-11 Privacy/secrets | Not present | Metadata-only audit, PII masking, no secrets tracked. |
