@@ -1,6 +1,6 @@
 # API authentication and roles
 
-Applies to the served app, `backend.api.app:app`. Added for NRM-05 in [BASELINE_AUDIT.md](BASELINE_AUDIT.md).
+Applies to the served app, `backend.api.app:app`. Added for NRM-05 in [BASELINE_AUDIT.md](archive/BASELINE_AUDIT.md).
 The legacy `backend/app` auth (`backend/app/core/auth.py`) is not imported by the served app and is unchanged.
 
 ## Modes
