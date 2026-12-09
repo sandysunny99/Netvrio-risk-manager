@@ -10,7 +10,7 @@ Earlier review: [RISK_HYPOTHESIS_REVIEW.md](RISK_HYPOTHESIS_REVIEW.md).
 | Area | Where | State |
 |---|---|---|
 | Signed ingress | `backend/api/routes/webhooks.py`, `razorpay.py`, `youpi.py`, `intel.py` | HMAC-SHA-256 over raw bytes, constant-time compare, strict schema, raw-PAN rejection, replay window |
-| Idempotency | `backend/security/idempotency.py` | Redis `SET NX` (in-memory in test); claim released on failure |
+| Idempotency | `backend/ingest/inbox.py` | SQL event inbox, UNIQUE `(provider, environment, tenant, event_id)`, body digest, quarantine; claim marked failed on error so retries are decided (P1) |
 | Tenant scoping | `backend/api/dependencies.py`, `routes/audit.py`, `routes/live.py` | Every query filtered by tenant; tenant comes from a header in test mode only |
 | Deterministic risk | `backend/risk/engine.py`, `risk/rules.py`, `policy/engine.py` | Additive rule score, policy thresholds (review 50, block 90) |
 | ML second opinion | `backend/ml/` | LightGBM, trained on synthetic data; can escalate to review only |
@@ -25,7 +25,7 @@ Earlier review: [RISK_HYPOTHESIS_REVIEW.md](RISK_HYPOTHESIS_REVIEW.md).
 |---|---|---|
 | NRM-01 Fake operational data | **Confirmed → labelled** ([DATA_MODES.md](DATA_MODES.md)); was: | `backend/realtime/generator.py` pushes synthetic events through the same pipeline, audit ledger and dashboard as real webhooks. Events carry a `source`, but there is no data-mode namespace and the audit summary mixes them. Gated by `NETVRIO_DEMO_MODE`. |
 | NRM-02 Signature after parsing | Not present | Raw-body verification everywhere (see review). |
-| NRM-03 Duplicates/races | **Partly confirmed** | Fixed the lost-retry bug. Dedup lives in Redis, not a DB unique constraint with an outbox; event bus is in-process. |
+| NRM-03 Duplicates/races | **Partly fixed (P1)** | Dedup is now a SQL unique constraint in the durable inbox; a reused event id with a different body is quarantined, not processed. Still open: the live event bus is in-process (no outbox), so SSE subscribers on other workers miss events. |
 | NRM-04 Out-of-order/missing events | **Confirmed** | No reconciliation or backfill against the Razorpay API. |
 | NRM-05 Cross-merchant leakage | **Partly confirmed → API fixed** | Was: `ProductionTenantAuthProvider` returned 501, so only the self-asserted test header worked. Now: JWT/OIDC bearer auth, tenant from the token, per-route roles ([AUTH.md](AUTH.md)). Open: console sign-in, real IdP test. |
 | NRM-06 Excessive credentials | Not applicable yet | The served path holds no provider API keys (only webhook secrets). Becomes relevant with NRM-04. |

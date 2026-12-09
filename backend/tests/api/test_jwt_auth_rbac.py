@@ -30,11 +30,8 @@ def production_jwt(monkeypatch):
     monkeypatch.setenv("NETVRIO_JWT_HS256_SECRET", SECRET)
     monkeypatch.delenv("NETVRIO_JWT_JWKS_URL", raising=False)
     monkeypatch.setenv("WEBHOOK_SECRET", WEBHOOK_SECRET)
-    # Production requires Redis for idempotency; these tests are about auth, so use the in-memory store.
-    from backend.api.routes import gateway_common, webhooks
-    from backend.security import idempotency, replay
-    for module in (gateway_common, webhooks, replay):
-        monkeypatch.setattr(module, "get_idempotency_store", lambda: idempotency._in_memory_store)
+    # The durable inbox would default to the audit DB file in production; keep it in memory here.
+    monkeypatch.setenv("NETVRIO_INBOX_DB_URL", "sqlite://")
 
 
 def token(tenant="t_jwt_a", roles=("analyst",), key=SECRET, alg="HS256", **overrides) -> str:

@@ -10,6 +10,7 @@ from backend.api.data_mode import ALL_MODES, UNLABELLED
 from backend.api.dependencies import require_roles
 from backend.audit.audit_log import AuditRecordModel, SqlAuditRepository
 from backend.auth.principal import Principal, Role
+from backend.ingest.inbox import get_inbox
 from backend.realtime.bus import event_bus
 
 router = APIRouter()
@@ -121,6 +122,13 @@ def audit_summary(data_mode: Optional[DataModeFilter] = None, tenant_id: str = D
             "average_risk_score": round(float(avg), 1) if avg is not None else None,
             "chain_verified": audit_repo.verify_chain_incremental(),
         }
+
+
+@router.get("/inbox/quarantine")
+def inbox_quarantine(limit: int = Query(default=50, ge=1, le=200), tenant_id: str = Depends(_audit_reader)):
+    """Events whose id was reused with a different body. They were never processed; review them."""
+    items = get_inbox().quarantined(tenant_id, limit)
+    return {"items": items, "count": len(items)}
 
 
 @router.get("/verify")

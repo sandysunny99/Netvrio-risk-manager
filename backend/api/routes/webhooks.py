@@ -18,6 +18,7 @@ from backend.api.ratelimit import ingest_limit, limiter
 from backend.audit.audit_log import SqlAuditRepository
 from backend.auth.principal import Principal, Role
 from backend.evidence.builder import EvidenceBuilder
+from backend.ingest.inbox import ClaimResult, InboxKey, body_digest, get_inbox
 from backend.llm.chain import budget as llm_budget
 from backend.llm.chain import build_active, scope_all
 from backend.llm.policy import validate_llm_advisory
@@ -37,9 +38,8 @@ from backend.runtime_env import demo_mode_enabled
 from backend.security.dlp import redact_sensitive_data
 from backend.security.hmac import verify_hmac_sha256
 from backend.security.honeytokens import matched_honeytoken, signed_with_honey_secret
-from backend.security.idempotency import get_idempotency_store
 from backend.security.pii import FREE_TEXT_FIELDS, pii_scrubber
-from backend.security.replay import verify_replay
+from backend.security.replay import verify_timestamp
 from backend.security.tenant import TenantContext
 from backend.threat_intel.exposure import exposure_store, exposure_trust_min
 from backend.threat_intel.service import threat_intel
@@ -142,18 +142,27 @@ def normalize_evidence_input(payload_obj: WebhookPayload, safe_payload: dict) ->
     }
 
 @contextmanager
-def _claim_event(event_id: str, tenant_id: str, span):
-    store = get_idempotency_store()
-    if not store.register_event(event_id, tenant_id):
+def _claim_event(key: InboxKey, digest: str, span):
+    """Claim the event in the durable inbox; mark it decided on success, failed on any error."""
+    inbox = get_inbox()
+    outcome = inbox.claim(key, digest)
+    if outcome is ClaimResult.QUARANTINED:
+        span.set_attribute("status", "error_quarantined")
+        raise HTTPException(status_code=409, detail="Conflicting body for an existing event id; quarantined")
+    if outcome is ClaimResult.DUPLICATE:
+        span.set_attribute("status", "error_replay")
+        raise HTTPException(status_code=401, detail="Replay or stale timestamp detected")
+    if outcome is ClaimResult.IN_FLIGHT:
         span.set_attribute("status", "error_idempotency")
         raise HTTPException(status_code=409, detail="Duplicate event")
     try:
         yield
-    except BaseException:
+    except BaseException as exc:
         # Without this a crash after the claim turns the provider's retry into a "duplicate"
         # and the payment is never decided.
-        store.release_event(event_id, tenant_id)
+        inbox.release(key, type(exc).__name__)
         raise
+    inbox.complete(key)
 
 
 def run_pipeline(
@@ -163,6 +172,7 @@ def run_pipeline(
     webhook_secret: str,
     correlation_id: str,
     data_mode: Optional[DataMode] = None,
+    provider: str = "api",
 ) -> dict:
     """The single protected decision path. Raises HTTPException on any ingress-security failure.
 
@@ -211,14 +221,16 @@ def run_pipeline(
         span.set_attribute("event_id", event_id)
         span.set_attribute("merchant_id", merchant_id)
 
-        # 3. Timestamp Verification
-        if not verify_replay(event_id, timestamp, tenant_id):
+        # 3. Timestamp Verification (duplicates are caught by the durable inbox claim in step 5)
+        if not verify_timestamp(timestamp):
             span.set_attribute("status", "error_replay")
             raise HTTPException(status_code=401, detail="Replay or stale timestamp detected")
 
         # 4. Tenant Context Isolation Enforced Logically
         # 5. Idempotency claim, released again if the event is not decided and audited
-        with TenantContext(tenant_id), _claim_event(event_id, tenant_id, span):
+        with TenantContext(tenant_id), _claim_event(
+            InboxKey(provider, data_mode.value, tenant_id, event_id), body_digest(payload), span
+        ):
             # 6. DLP / Redaction
             safe_payload = redact_sensitive_data(payload)
             # 6a. Presidio PII masking of customer free text before evidence, audit, stream or LLM
@@ -543,7 +555,8 @@ def process_and_publish(
     if scenario:
         meta["scenario"] = scenario
     try:
-        result = run_pipeline(raw_body, x_signature, tenant_id, webhook_secret, correlation_id, data_mode)
+        result = run_pipeline(raw_body, x_signature, tenant_id, webhook_secret, correlation_id, data_mode,
+                              provider=source)
     except HTTPException as exc:
         event = _rejection_summary(exc, meta, correlation_id)
         event["latency_ms"] = round((time.perf_counter() - started) * 1000, 2)
