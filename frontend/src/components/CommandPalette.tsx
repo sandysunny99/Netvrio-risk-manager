@@ -34,7 +34,11 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   const commands = useMemo<Command[]>(() => {
     const go = (path: string, label: string): Command => ({ id: `go-${path}`, label, hint: 'Go to', run: () => { navigate(path); onClose(); } });
     const list: Command[] = [
+      go('/overview', 'Overview'),
       go('/', 'Live operations'),
+      go('/investigations', 'Investigations'),
+      go('/agentic', 'Agentic intelligence'),
+      go('/network', 'Relationship graph'),
       go('/threats', 'Threat intelligence'),
       go('/ledger', 'Audit ledger'),
       go('/integrations', 'Integrations'),

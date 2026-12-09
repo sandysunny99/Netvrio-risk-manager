@@ -1,4 +1,5 @@
 import axios from 'axios';
+import type { AgentRun, AgentSpec, CaseCounts, CaseDetail, CaseStatus, CaseSummary, FeedbackReport, Outcome, RunSummary, Severity } from '../types/cases';
 import { getAccessToken, getAuthConfig, signOutLocally } from './auth';
 import {
   AuditList,
@@ -191,3 +192,24 @@ export const refreshIntelFeeds = async (): Promise<IntelStatus & { results: Reco
   (await api.post('/intel/refresh')).data;
 
 export const getComponents = async (): Promise<ComponentsStatus> => (await api.get('/health/components')).data;
+
+// ── Cases and investigation agents (P2) ──────────────────────────────────────────────────────
+
+export const listCases = async (params: { status?: CaseStatus; severity?: Severity; limit?: number } = {}): Promise<{ items: CaseSummary[]; counts: CaseCounts }> =>
+  (await api.get('/cases', { params })).data;
+export const getCase = async (caseId: string): Promise<CaseDetail> => (await api.get(`/cases/${encodeURIComponent(caseId)}`)).data;
+export const investigateCase = async (caseId: string): Promise<AgentRun> =>
+  (await api.post(`/cases/${encodeURIComponent(caseId)}/investigate`, {})).data;
+export const assignCase = async (caseId: string, assignee?: string): Promise<CaseSummary> =>
+  (await api.post(`/cases/${encodeURIComponent(caseId)}/assign`, assignee ? { assignee } : {})).data;
+export const addCaseNote = async (caseId: string, text: string): Promise<{ ok: boolean }> =>
+  (await api.post(`/cases/${encodeURIComponent(caseId)}/notes`, { text })).data;
+export const recordApproval = async (caseId: string, action: string, approve: boolean): Promise<{ ok: boolean; executed: boolean; note: string }> =>
+  (await api.post(`/cases/${encodeURIComponent(caseId)}/approval`, { action, approve })).data;
+export const resolveCase = async (caseId: string, outcome: Outcome, note?: string): Promise<CaseSummary> =>
+  (await api.post(`/cases/${encodeURIComponent(caseId)}/resolve`, note ? { outcome, note } : { outcome })).data;
+export const getAgentCatalog = async (): Promise<{ agents: AgentSpec[]; control_plane: Record<string, string | number> }> =>
+  (await api.get('/agents/catalog')).data;
+export const listAgentRuns = async (limit = 20): Promise<{ items: RunSummary[] }> => (await api.get('/agents/runs', { params: { limit } })).data;
+export const getAgentRun = async (runId: string): Promise<AgentRun> => (await api.get(`/agents/runs/${encodeURIComponent(runId)}`)).data;
+export const getAgentFeedback = async (): Promise<FeedbackReport> => (await api.get('/agents/feedback')).data;

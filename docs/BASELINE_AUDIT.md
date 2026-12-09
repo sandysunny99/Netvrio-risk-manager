@@ -35,12 +35,12 @@ Earlier review: [RISK_HYPOTHESIS_REVIEW.md](RISK_HYPOTHESIS_REVIEW.md).
 | NRM-09 Missing input = low risk | **Confirmed → fixed** (missing amount forces REVIEW; [DATA_MODES.md](DATA_MODES.md)); was: | `normalize_risk_input` defaults amount to 0.0, velocity to 1, customer to "unknown" (`webhooks.py`). |
 | NRM-10 Agent tool injection | Not applicable | The LLM has no tools. |
 | NRM-11 Privacy/secrets | Not present | Metadata-only audit, PII masking, no secrets tracked. |
-| NRM-12 Unsupported AI explanations | **Partly confirmed** | Cited evidence IDs are checked, but claims inside the explanation text are not. |
+| NRM-12 Unsupported AI explanations | **Partly fixed (P2)** | Investigation agents must cite evidence ids; the Evidence Verification agent drops findings with missing, unknown, cross-tenant or future-dated citations before the disposition is formed ([AGENTIC_INVESTIGATION.md](AGENTIC_INVESTIGATION.md)). The per-payment LLM advisory text is still only checked for cited ids. |
 | NRM-13 Unsafe automation | Not present | No mutation capability. |
-| NRM-14 Decision lineage | **Partly confirmed** | Hash-chained audit and OpenTelemetry exist; no per-case timeline joining receipt, decision, review and outcome. |
+| NRM-14 Decision lineage | **Fixed (P2)** | Each REVIEW/BLOCK decision opens a case linked to its audit id, with a timeline joining decision, investigation runs, approvals, notes and resolution. |
 | NRM-15 Stale threat intel | **Fixed (P1)** | Live feeds carry a max age (`NETVRIO_TI_MAX_AGE_S`, default 48h). Matches from a source past it are flagged `stale` and their confidence is halved, so stale intel alone stays below the MEDIUM line. Source status shows `age_s` and `stale`; the static synthetic seed never goes stale. |
 | NRM-16 Supply chain | **Confirmed** | `backend/requirements.txt` uses `>=` ranges, no pins or hashes. CI runs Bandit, pip-audit, Gitleaks. |
-| NRM-17 Misleading outcomes | **Partly confirmed** | Analyst APPROVE/DECLINE is recorded, but there is no separate verified fraud-outcome label. |
+| NRM-17 Misleading outcomes | **Fixed (P2)** | Case outcome (`confirmed_fraud`, `legitimate`, `disputed`, `unknown`) is a separate label from the decision and the review status; the feedback agent only counts labelled outcomes. |
 
 ## Not verified
 

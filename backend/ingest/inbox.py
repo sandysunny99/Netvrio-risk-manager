@@ -25,11 +25,11 @@ import threading
 import time
 from typing import Dict, List, Optional
 
-from sqlalchemy import Column, Float, Integer, String, UniqueConstraint, create_engine, update
+from sqlalchemy import Column, Float, Integer, String, UniqueConstraint, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import declarative_base, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.orm import declarative_base
 
+from backend.db import engine_and_sessions
 from backend.runtime_env import is_test_env
 
 Base = declarative_base()
@@ -100,14 +100,7 @@ def lease_seconds() -> float:
 
 class EventInbox:
     def __init__(self, db_url: str):
-        kwargs: dict = {}
-        if db_url.startswith("sqlite"):
-            kwargs["connect_args"] = {"check_same_thread": False}
-            if db_url in ("sqlite://", "sqlite:///:memory:"):
-                kwargs["poolclass"] = StaticPool
-        self.engine = create_engine(db_url, **kwargs)
-        Base.metadata.create_all(self.engine)
-        self.Session = sessionmaker(bind=self.engine, expire_on_commit=False)
+        self.engine, self.Session = engine_and_sessions(db_url, Base.metadata)
 
     # ── claim / complete / release ─────────────────────────────────────────────────────────
     def claim(self, key: InboxKey, digest: str, now: Optional[float] = None) -> ClaimResult:
