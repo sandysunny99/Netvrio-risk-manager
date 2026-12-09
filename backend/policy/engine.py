@@ -4,6 +4,9 @@ from typing import Optional
 from backend.policy.models import MerchantPolicy, SecurityValidationResult
 from backend.risk.models import ActionDecision, PolicyDecision, RiskAssessment
 
+# Inputs without which the deterministic rules cannot score an event.
+REQUIRED_INPUTS = frozenset({"amount"})
+
 _SEVERITY = {
     ActionDecision.ALLOW: 0,
     ActionDecision.REVIEW: 1,
@@ -75,6 +78,14 @@ class PolicyEngine:
         if zombie_decision is not None and _SEVERITY[zombie_decision] >= _SEVERITY[decision]:
             decision = zombie_decision
             policy_id = "zombie_pol_v1"
+
+        # 3b. Missing required inputs: the rules could not run, so the event cannot be auto-allowed.
+        if decision == ActionDecision.ALLOW and REQUIRED_INPUTS.intersection(
+            getattr(risk_assessment, "missing_inputs", None) or []
+        ):
+            decision = ActionDecision.REVIEW
+            policy_id = "insufficient_evidence_pol_v1"
+            reason_codes.append("INSUFFICIENT_EVIDENCE")
 
         # 4. ML second opinion: may only send an otherwise-allowed payment to a human. It can never
         #    block, and never relax a stricter rule-based outcome.

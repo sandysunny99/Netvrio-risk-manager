@@ -3,6 +3,13 @@ import { LiveEvent } from '../types/api';
 import { eventLabel, formatInr, STAGE_LABELS, verdictOf } from '../utils/liveMetrics';
 import { cx, DecisionTag, riskColor, Tag } from './ui';
 
+export const MODE_LABEL: Record<string, string> = {
+  live_observed: 'Live',
+  provider_test: 'Sandbox',
+  test_fixture: 'Test data',
+  unlabelled: 'Unlabelled',
+};
+
 const SOURCE_LABEL: Record<string, string> = {
   generator: 'Synthetic',
   razorpay: 'Razorpay',
@@ -89,6 +96,11 @@ export default function LiveFeed({
                 <td className="whitespace-nowrap px-4 py-2 text-ink-muted">
                   {eventLabel(e)}
                   <span className="ml-2 text-xs text-ink-subtle">{SOURCE_LABEL[e.source] ?? e.source}</span>
+                  {e.data_mode && (
+                    <span className="ml-2 rounded border border-line px-1 text-[10px] uppercase tracking-wide text-ink-subtle">
+                      {MODE_LABEL[e.data_mode] ?? e.data_mode}
+                    </span>
+                  )}
                 </td>
                 <td className="whitespace-nowrap px-4 py-2 font-mono text-xs text-ink-subtle">{new Date(e.ts).toLocaleTimeString()}</td>
               </tr>
