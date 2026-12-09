@@ -88,6 +88,7 @@ export default function ThreatIntel() {
                       </td>
                       <td className="px-4 py-2.5">
                         {!s.enabled ? <Tag>Off</Tag> : s.last_error ? <Tag tone="block">Error</Tag> : s.indicators ? <Tag tone="allow">Loaded</Tag> : <Tag tone="review">Empty</Tag>}
+                        {s.enabled && s.stale && <Tag tone="review">Stale</Tag>}
                         {s.last_error && <p className="mt-1 max-w-[220px] text-xs text-block">{s.last_error}</p>}
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink">{s.indicators}</td>

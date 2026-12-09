@@ -248,7 +248,7 @@ def run_pipeline(
             raw_data = payload_obj.data if isinstance(payload_obj.data, dict) else {}
             credential_ref = payload_obj.token or payload_obj.fingerprint
             ti_matches = threat_intel.assess(tenant_id, payload_obj.event_id, raw_data.get("ip_address"), credential_ref)
-            risk_input["threat_matches"] = [(m.category, m.confidence) for m in ti_matches if m.indicator_type == "ip"]
+            risk_input["threat_matches"] = [(m.category, m.confidence, m.stale) for m in ti_matches if m.indicator_type == "ip"]
             if any(m.category == "revoked_token" for m in ti_matches):
                 zombie_input["token_revoked"] = True
 
@@ -416,7 +416,7 @@ def run_pipeline(
                     "risk_score": risk_assessment.risk_score,
                     "risk_level": risk_assessment.risk_level,
                     "zombie_detected": len(getattr(zombie_assessment, "signals", [])) > 0,
-                    "threat_matches": [{"source": m.source, "category": m.category} for m in ti_matches],
+                    "threat_matches": [{"source": m.source, "category": m.category, "stale": m.stale} for m in ti_matches],
                     "ml_probability": ml_assessment["probability"] if ml_assessment else None,
                     "missing_inputs": list(risk_assessment.missing_inputs),
                 }

@@ -46,3 +46,21 @@ class ThreatIntelProvider(ABC):
 | **Scenario 7** | Expired Card Exposure | Breach dump match | None | $20 / 100$ (LOW) | Card replacement closed |
 | **Scenario 8** | Exposed Card + Active Token | Stealer dump match | Active token | $80 / 100$ (CRITICAL) | Revoke token |
 | **Scenario 9** | Exposed + Suspicious Txn | Stealer + ₹18,500 Moscow | Active token | $94 / 100$ (CRITICAL) | Revoke token $\rightarrow$ Drop to 21 |
+
+---
+
+## 4. Freshness and stale indicators (served pipeline)
+
+The served pipeline (`backend/threat_intel/`) loads feeds into a local store. Each source records when it last refreshed successfully.
+
+| Source | Max age | Behaviour after max age |
+|---|---|---|
+| Synthetic seed (`seed_indicators.json`) | none | Never stale. It is test data, labelled as such. |
+| Live feeds (Tor, Spamhaus, Feodo, ThreatFox, OTX) | `NETVRIO_TI_MAX_AGE_S`, default 172800 s (48 h, eight missed 6 h refreshes) | Matches are still reported with `stale: true`, and confidence is multiplied by 0.5. |
+
+A failed refresh keeps the previous indicators (and records `last_error`). Once they pass the max age they are flagged stale. The next successful refresh clears the flag.
+
+Effect on scoring: the threat-intel factor scores `60 × confidence`. The highest live confidence is 0.95, so a stale match scores at most 28.5, below the MEDIUM line (30). Stale intel can add to other evidence but cannot raise risk on its own.
+
+Where it shows: `GET /intel/status` (`age_s`, `max_age_s`, `stale` per source), each match's `stale` field in the decision and live-feed event, the risk factor description ("stale source"), and a Stale tag on the console Threat Intel page.
+
