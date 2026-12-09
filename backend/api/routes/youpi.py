@@ -21,7 +21,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 
 from backend.api.ratelimit import ingest_limit, limiter
-from backend.api.routes.gateway_common import run_gateway_event
+from backend.api.routes.gateway_common import gateway_tenant, run_gateway_event, tenant_for_status
 
 router = APIRouter()
 
@@ -111,7 +111,7 @@ async def youpi_webhook(request: Request):
     if not delivery_id:
         raise HTTPException(status_code=400, detail="Schema validation failed")
 
-    tenant_id = os.getenv("YOUPI_TENANT_ID", "tenant_123")
+    tenant_id = gateway_tenant("YOUPI_TENANT_ID")
     normalized = normalize_youpi_event(body, delivery_id, tenant_id)
     if normalized is None:
         _bump("ignored")
@@ -129,7 +129,8 @@ def youpi_status():
     return {
         "configured": bool(os.getenv("YOUPI_WEBHOOK_SECRET")),
         "require_v2": os.getenv("YOUPI_REQUIRE_V2", "false").lower() == "true",
-        "tenant_id": os.getenv("YOUPI_TENANT_ID", "tenant_123"),
+        "tenant_id": tenant_for_status("YOUPI_TENANT_ID"),
+        "tenant_bound": bool(os.getenv("YOUPI_TENANT_ID")),
         "webhook_path": "/integrations/youpi/webhook",
         "supported_events": sorted(SUPPORTED_EVENTS),
         "experimental": True,

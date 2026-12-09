@@ -25,8 +25,9 @@ def test_missing_webhook_secret_fails(monkeypatch):
     payload = {"event_id": "1", "timestamp": int(time.time()), "merchant_id": "t1", "data": {}}
     body, sig = sign_payload(payload)
     resp = client.post("/webhooks/payment", content=body, headers={"x-signature": sig, "x-tenant-id": "t1"})
-    assert resp.status_code == 501
-    assert "Production authentication not configured" in resp.json()["detail"]
+    # Auth runs first: with no JWT settings production fails closed before touching the secret.
+    assert resp.status_code == 503
+    assert resp.json()["detail"] == "Authentication not configured"
 
 def test_production_tenant_auth_fails_unconfigured(monkeypatch):
     monkeypatch.setenv("NETVRIO_TENANT_AUTH_MODE", "JWT")
@@ -36,12 +37,12 @@ def test_production_tenant_auth_fails_unconfigured(monkeypatch):
     # but simplest is just checking the provider instantiation
     from backend.api.dependencies import get_tenant_auth_provider
     provider = get_tenant_auth_provider()
-    # It returns ProductionTenantAuthProvider which raises 501
+    # The JWT provider fails closed (503) while issuer/audience/keys are not configured.
     with pytest.raises(Exception) as exc:
         class MockReq:
             headers = {}
         provider.authenticate(MockReq())
-    assert "Production authentication not configured" in str(exc.value)
+    assert "Authentication not configured" in str(exc.value)
 
 def test_security_headers():
     resp = client.get("/health")

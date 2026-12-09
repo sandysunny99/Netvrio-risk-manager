@@ -27,7 +27,7 @@ Earlier review: [RISK_HYPOTHESIS_REVIEW.md](../RISK_HYPOTHESIS_REVIEW.md).
 | NRM-02 Signature after parsing | Not present | Raw-body verification everywhere (see review). |
 | NRM-03 Duplicates/races | **Partly confirmed** | Fixed the lost-retry bug. Dedup lives in Redis, not a DB unique constraint with an outbox; event bus is in-process. |
 | NRM-04 Out-of-order/missing events | **Confirmed** | No reconciliation or backfill against the Razorpay API. |
-| NRM-05 Cross-merchant leakage | **Partly confirmed** | Queries are scoped, but there is no real authentication: `ProductionTenantAuthProvider` returns 501, so the app only works in test mode with a self-asserted tenant header. |
+| NRM-05 Cross-merchant leakage | **Partly confirmed → API fixed** | Was: `ProductionTenantAuthProvider` returned 501, so only the self-asserted test header worked. Now: JWT/OIDC bearer auth, tenant from the token, per-route roles ([AUTH.md](AUTH.md)). Open: console sign-in, real IdP test. |
 | NRM-06 Excessive credentials | Not applicable yet | The served path holds no provider API keys (only webhook secrets). Becomes relevant with NRM-04. |
 | NRM-07 Currency/time | **Confirmed** | `WebhookPayload.data` is `Dict[str, Any]`; amounts are floats (Razorpay paise converted to float rupees in `razorpay.py`). |
 | NRM-08 Unvalidated metrics | **Confirmed, documented** | 88.06% / 100% come from the legacy agent on synthetic data; scoped in `MODEL_EVALUATION.md`. No real labels exist. |

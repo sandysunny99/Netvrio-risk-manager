@@ -17,7 +17,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request
 
 from backend.api.ratelimit import ingest_limit, limiter
-from backend.api.routes.gateway_common import run_gateway_event
+from backend.api.routes.gateway_common import gateway_tenant, run_gateway_event, tenant_for_status
 from backend.security.hmac import verify_hmac_sha256
 
 router = APIRouter()
@@ -35,7 +35,7 @@ def _bump(key: str) -> None:
 
 
 def _tenant() -> str:
-    return os.getenv("RAZORPAY_TENANT_ID", "tenant_123")
+    return gateway_tenant("RAZORPAY_TENANT_ID")
 
 
 def _pseudonymize(value: str) -> str:
@@ -116,7 +116,8 @@ def razorpay_status():
         stats = dict(_stats)
     return {
         "configured": bool(os.getenv("RAZORPAY_WEBHOOK_SECRET")),
-        "tenant_id": _tenant(),
+        "tenant_id": tenant_for_status("RAZORPAY_TENANT_ID"),
+        "tenant_bound": bool(os.getenv("RAZORPAY_TENANT_ID")),
         "webhook_path": "/integrations/razorpay/webhook",
         "supported_events": sorted(SUPPORTED_EVENTS),
         **stats,
