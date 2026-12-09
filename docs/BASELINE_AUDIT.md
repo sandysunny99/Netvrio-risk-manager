@@ -3,7 +3,7 @@
 Audited 2026-12-07 at commit `297230b`, branch `claude/project-thread-fip21e`
 (github.com/sandysunny99/Netvrio-risk-manager). Served app: `backend.api.app:app`.
 `backend/app/*` is a legacy stack the served app does not import. Tests: 373 passed, 1 skipped.
-Earlier review: [RISK_HYPOTHESIS_REVIEW.md](../RISK_HYPOTHESIS_REVIEW.md).
+Earlier review: [RISK_HYPOTHESIS_REVIEW.md](RISK_HYPOTHESIS_REVIEW.md).
 
 ## What exists and works
 
