@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — 2026-12-07
 
+### Added
+- **Agentic investigation** (P2, `backend/cases/`, `backend/agents/`, [docs/AGENTIC_INVESTIGATION.md](docs/AGENTIC_INVESTIGATION.md)): REVIEW and BLOCK decisions open pseudonymized fraud cases with a timeline and a separate outcome label. Eight bounded, deterministic agents (transaction risk, behavioural, credential lifecycle, threat intel, fraud network, evidence verification, investigation, response) run with tool allow-lists, step budgets, timeouts, retries, checkpoints and full traces; a feedback agent proposes rule reviews from labelled outcomes. Agents never call a gateway; approvals are recorded, not executed.
+- **Console redesign**: midnight palette with one violet accent, grouped navigation, and new Overview, Investigations, Agentic intelligence and Relationship graph pages (plain SVG graphs, no new dependencies).
+- In-memory SQLite stores (test/demo mode) now serialize sessions, so parallel requests no longer fail with 500s.
+
 ### Fixed
 - **Lost decisions after a mid-pipeline failure** (`backend/api/routes/webhooks.py`, `backend/security/idempotency.py`): the event-id claim is released when processing fails after it, so a gateway retry is decided instead of being acknowledged as a duplicate and dropped.
 - **Razorpay replay via an unsigned header** (`backend/api/routes/razorpay.py`): de-duplication now keys on the signed payment id + event name; `x-razorpay-event-id` is ignored. A non-object JSON body returns 400 instead of 500.

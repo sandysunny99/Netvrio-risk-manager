@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Activity, Menu, PanelLeftClose, PanelLeftOpen, Plug, ScrollText, Search, ShieldAlert, X } from 'lucide-react';
+import { Activity, Bot, Briefcase, CreditCard, LayoutDashboard, Menu, Network, PanelLeftClose, PanelLeftOpen, Plug, ScrollText, Search, ShieldAlert, X } from 'lucide-react';
 import { LiveProvider, useLive } from '../hooks/LiveContext';
 import { DEMO_TENANT } from '../services/api';
 import { getAuthConfig, signOut } from '../services/auth';
@@ -9,17 +9,25 @@ import { cx } from '../components/ui';
 import { pendingReviews, resolutionsFrom, trafficEvents } from '../utils/liveMetrics';
 
 const NAV = [
+  { group: 'Monitor' },
+  { to: '/overview', label: 'Overview', icon: LayoutDashboard, end: false },
   { to: '/', label: 'Live operations', icon: Activity, end: true },
+  { group: 'Investigate' },
+  { to: '/investigations', label: 'Investigations', icon: Briefcase, end: false },
+  { to: '/agentic', label: 'Agentic intelligence', icon: Bot, end: false },
+  { to: '/network', label: 'Relationship graph', icon: Network, end: false },
+  { to: '/credentials', label: 'Credential protection', icon: CreditCard, end: false },
+  { group: 'Intelligence & trust' },
   { to: '/threats', label: 'Threat intelligence', icon: ShieldAlert, end: false },
   { to: '/ledger', label: 'Audit ledger', icon: ScrollText, end: false },
   { to: '/integrations', label: 'Integrations', icon: Plug, end: false },
-];
+] as const;
 
 /** Shield mark: a flat monoline outline. No gradient, glow or AI sparkle (anti-slop R-01, R-04). */
 function Mark() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden className="shrink-0">
-      <path d="M12 2.5 4 5.5v6.2c0 4.6 3.3 8.3 8 9.8 4.7-1.5 8-5.2 8-9.8V5.5z" fill="none" stroke="#ecebe7" strokeWidth="1.6" />
+      <path d="M12 2.5 4 5.5v6.2c0 4.6 3.3 8.3 8 9.8 4.7-1.5 8-5.2 8-9.8V5.5z" fill="none" stroke="#a996ff" strokeWidth="1.6" />
       <path d="M8.5 12.2 11 14.6l4.6-5" fill="none" stroke="#ecebe7" strokeWidth="1.6" />
     </svg>
   );
@@ -39,12 +47,19 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
         {!collapsed && (
           <div>
             <p className="text-[15px] font-semibold leading-tight text-ink">Netvrio</p>
-            <p className="text-xs leading-tight text-ink-subtle">Payment risk console</p>
+            <p className="text-xs leading-tight text-ink-subtle">Agentic fraud intelligence</p>
           </div>
         )}
       </div>
       <nav className="flex-1 space-y-0.5 px-2" aria-label="Main">
-        {NAV.map(({ to, label, icon: Icon, end }) => (
+        {NAV.map((item) => {
+          if ('group' in item) {
+            return collapsed ? <div key={item.group} className="mx-3 my-2 border-t border-line" /> : (
+              <p key={item.group} className="px-3 pb-1 pt-4 text-[11px] font-medium uppercase tracking-wide text-ink-subtle first:pt-1">{item.group}</p>
+            );
+          }
+          const { to, label, icon: Icon, end } = item;
+          return (
           <NavLink
             key={to}
             to={to}
@@ -55,7 +70,7 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
               cx(
                 'flex min-h-[40px] items-center gap-3 rounded border-l-2 px-3 text-sm',
                 collapsed && 'justify-center px-0',
-                isActive ? 'border-ink bg-raised text-ink' : 'border-transparent text-ink-muted hover:bg-raised hover:text-ink',
+                isActive ? 'border-accent bg-accent-soft text-ink' : 'border-transparent text-ink-muted hover:bg-raised hover:text-ink',
               )
             }
           >
@@ -65,7 +80,8 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
               <span className="font-mono text-xs text-review" aria-label={`${waiting} waiting for review`}>{waiting}</span>
             )}
           </NavLink>
-        ))}
+          );
+        })}
       </nav>
       {!collapsed && (
         <div className="m-3 border-t border-line pt-3 text-xs text-ink-subtle">
@@ -92,6 +108,11 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
 
 const TITLES: Record<string, string> = {
   '/': 'Live operations',
+  '/overview': 'Overview',
+  '/investigations': 'Investigations',
+  '/agentic': 'Agentic intelligence',
+  '/network': 'Relationship graph',
+  '/credentials': 'Credential protection',
   '/threats': 'Threat intelligence',
   '/ledger': 'Audit ledger',
   '/integrations': 'Integrations',

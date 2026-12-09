@@ -28,10 +28,10 @@ The default "sidebar + four stat cards + chart + table" shell was rejected for t
 
 | Token | Value | Reason |
 |---|---|---|
-| canvas / surface / raised | `#0e0f11` / `#15171a` / `#1d2024` | Warm graphite, not blue-black, so it doesn't read as the default "AI dark mode". |
-| ink / muted / subtle | `#ecebe7` / `#b4b2ac` / `#908e88` | Warm off-white text. Subtle is ≥ 5:1 on surface (R-25). |
+| canvas / surface / raised | `#0a0c11` / `#10131a` / `#171b24` | Midnight graphite (P2 redesign): a cooler, deeper base so the violet accent and status colours carry the hierarchy in a dense command-centre layout. |
+| ink / muted / subtle | `#e9ebf1` / `#afb5c3` / `#8a92a5` | Cool off-white text to match the base. Subtle stays ≥ 5:1 on surface (R-25). |
 | allow / review / block | `#6cc58f` / `#e2a945` / `#f0705f` | Functional status colours only; never decoration. |
-| zombie (accent) | `#b49cff` | The single deliberate accent. Zombie Card Saver and card exposure are the product's signature finding, so this is the one colour that pulls the eye. |
+| zombie / accent | `#a996ff` (soft fill `rgba(169,150,255,.12)`) | The single deliberate accent: active navigation, selected cases and agent nodes, focus rings, and Zombie Card Saver findings. Zombie Card Saver and card exposure are the product's signature finding, so this is the one colour that pulls the eye. |
 | Radii | 3 / 5 / 6 px | Small and consistent (R-11); nothing is pill-shaped. |
 | Shadows | Overlays only (drawer, palette) | Elevation marker, not decoration (R-12). Panels are flat with a 1px line. |
 
@@ -76,3 +76,11 @@ Status claims are measured in the browser (API responding, stream connected) or 
 | Purpose gate | PASS | Accent, stripes, shadows, mono, motion each have a reason above. |
 | Liveliness | PASS | Dials declared; focal point is the review queue; one accent; identity motif = plate buttons + shield mark. |
 | Quality locks | PASS with one note | Tap targets ≥ 36px on desktop controls, 44px for mobile navigation. Filter tabs are 36px, below the 44px mobile ideal; acceptable for a desktop-first console, listed here rather than hidden. |
+
+## P2 additions
+
+- **Grouped navigation** (Monitor / Investigate / Intelligence & trust) so the agentic workflow has its own place instead of hiding in an event drawer.
+- **Agent execution graph**: left-to-right by dependency depth. Node colour is the recorded trace status; nothing animates as "working" unless a trace entry says running.
+- **Investigation workspace**: split pane (queue / case). Findings carry a strength dot (red strong, amber moderate, grey weak, violet context) and evidence-id chips; the verifier result sits next to the disposition.
+- **Relationship graph**: entities on an inner ring, cases on an outer ring, colour by entity type, with a table view of every edge for accessibility.
+- **Motion**: one 220 ms fade-up when a case opens; still off under `prefers-reduced-motion`.

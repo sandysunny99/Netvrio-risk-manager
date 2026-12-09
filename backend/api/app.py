@@ -96,6 +96,7 @@ app.include_router(auth_config.router, prefix="/auth", tags=["Auth"])
 app.include_router(webhooks.router, prefix="/webhooks", tags=["Webhooks"])
 app.include_router(risk.router, prefix="/risk", tags=["Risk"])
 app.include_router(cases.router, prefix="/cases", tags=["Cases"])
+app.include_router(cases.agents_router, prefix="/agents", tags=["Agents"])
 app.include_router(audit.router, prefix="/audit", tags=["Audit"])
 app.include_router(live.router, prefix="/live", tags=["Live"])
 app.include_router(intel.router, prefix="/intel", tags=["Threat Intel"])
@@ -106,7 +107,8 @@ app.include_router(youpi.router, prefix="/integrations/youpi", tags=["YouPI-PG"]
 # ── Optional: serve the built dashboard (single-container deploys) ──────────
 # Frontend routes deliberately avoid the API prefixes (/health, /audit, ...).
 _DIST = Path(os.environ.get("NETVRIO_FRONTEND_DIST", Path(__file__).resolve().parents[2] / "frontend" / "dist"))
-_SPA_ROUTES = ("/", "/threats", "/ledger", "/integrations", "/signin/callback")
+_SPA_ROUTES = ("/", "/overview", "/investigations", "/agentic", "/network", "/credentials", "/threats", "/ledger",
+               "/integrations", "/signin/callback")
 
 if (_DIST / "index.html").is_file():
     if (_DIST / "assets").is_dir():

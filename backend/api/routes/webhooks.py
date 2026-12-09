@@ -1,7 +1,9 @@
 from contextlib import contextmanager
 import hashlib
 import hmac
+import ipaddress
 import json
+import logging
 import os
 import time
 from typing import Optional
@@ -17,6 +19,7 @@ from backend.api.models import WebhookPayload
 from backend.api.ratelimit import ingest_limit, limiter
 from backend.audit.audit_log import SqlAuditRepository
 from backend.auth.principal import Principal, Role
+from backend.cases.store import get_case_store, pseudonym
 from backend.evidence.builder import EvidenceBuilder
 from backend.ingest.inbox import ClaimResult, InboxKey, body_digest, get_inbox
 from backend.llm.chain import budget as llm_budget
@@ -43,8 +46,9 @@ from backend.security.replay import verify_timestamp
 from backend.security.tenant import TenantContext
 from backend.threat_intel.exposure import exposure_store, exposure_trust_min
 from backend.threat_intel.service import threat_intel
-from backend.threat_intel.store import ThreatMatch
+from backend.threat_intel.store import ThreatMatch, mask_ip
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -434,6 +438,15 @@ def run_pipeline(
                 }
                 audit_hash = audit_repo.append_record(audit_record)
 
+            # 12b. Case management: REVIEW and BLOCK decisions open a fraud case (never fails the payment)
+            case_id = None
+            if policy_decision.decision in ("REVIEW", "BLOCK"):
+                case_id = _open_case(
+                    tenant_id, event_id, policy_decision, risk_assessment, risk_input, zombie_assessment,
+                    zombie_input, ti_matches, ml_assessment, observed, raw_data, credential_ref,
+                    audit_record["audit_id"], data_mode.value,
+                )
+
             # 13. Response
             span.set_attribute("status", "success")
             return {
@@ -445,6 +458,7 @@ def run_pipeline(
                 "evidence_ids": risk_assessment.evidence_ids,
                 "audit_id": audit_record["audit_id"],
                 "audit_hash": audit_hash,
+                "case_id": case_id,
                 "threat_intel": [m.to_dict() for m in ti_matches],
                 "ml_assessment": ml_assessment,
                 "pii_masked": sorted(pii_found),
@@ -463,6 +477,51 @@ def run_pipeline(
                     "evidence_ids": getattr(llm_response, 'cited_evidence_ids', []) if llm_response else []
                 }
             }
+
+
+def _open_case(tenant_id, event_id, policy_decision, risk_assessment, risk_input, zombie_assessment, zombie_input,
+               ti_matches, ml_assessment, observed, raw_data, credential_ref, audit_id, data_mode) -> Optional[str]:
+    """Store a pseudonymized snapshot for investigation. Raw identifiers never leave this function."""
+    try:
+        ip = raw_data.get("ip_address")
+        ip_ref = None
+        if isinstance(ip, str):
+            try:
+                ip_ref = "ip_" + mask_ip(ipaddress.ip_address(ip.strip()))
+            except ValueError:
+                ip_ref = None
+        signals = list(getattr(zombie_assessment, "signals", []) or [])
+        snapshot = {
+            "amount": risk_input.get("amount"),
+            "currency": str(raw_data.get("currency"))[:3] if raw_data.get("currency") else None,
+            "risk_score": risk_assessment.risk_score,
+            "risk_level": risk_assessment.risk_level,
+            "reason_codes": list(policy_decision.reason_codes),
+            "risk_factors": [f.model_dump() for f in risk_assessment.risk_factors],
+            "missing_inputs": list(risk_assessment.missing_inputs),
+            "observed": dict(observed),
+            "zombie": {"signals": signals,
+                       "severity": getattr(getattr(zombie_assessment, "severity", None), "value", None),
+                       "recommendation": getattr(getattr(zombie_assessment, "recommendation", None), "value", None),
+                       "lifecycle": zombie_input.get("card_lifecycle")} if signals else None,
+            "threat_matches": [{"source": m.source, "category": m.category, "confidence": m.confidence,
+                                "stale": m.stale, "indicator_type": m.indicator_type} for m in ti_matches],
+            "ml": {"probability": ml_assessment.get("probability")} if ml_assessment else None,
+            "entities": {
+                "customer": pseudonym("customer", risk_input.get("customer_id")),
+                "token": pseudonym("token", credential_ref),
+                "device": pseudonym("device", raw_data.get("device_id") if isinstance(raw_data.get("device_id"), str) else None),
+                "ip": ip_ref,
+            },
+            "headline": (risk_assessment.risk_factors[0].description if risk_assessment.risk_factors
+                         else (signals[0].replace("_", " ").lower() if signals else ", ".join(policy_decision.reason_codes))),
+            "observed_at": time.time(),
+        }
+        return get_case_store().open_case(tenant_id, event_id, policy_decision.decision, snapshot,
+                                          audit_id=audit_id, data_mode=data_mode)
+    except Exception as exc:  # noqa: BLE001 - case creation must never fail the payment decision
+        logger.warning("case creation failed: %s", type(exc).__name__)
+        return None
 
 
 def _event_summary(result: dict, payload_meta: dict) -> dict:
