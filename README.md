@@ -97,16 +97,19 @@ Set `YOUPI_WEBHOOK_SECRET` (optionally `YOUPI_REQUIRE_V2=true`, `YOUPI_TENANT_ID
 | `NETVRIO_JWT_ISSUER` / `NETVRIO_JWT_AUDIENCE` | Required outside test mode. Every API call needs `Authorization: Bearer <JWT>`; signature, `iss`, `aud`, `exp`, `iat` and `sub` are checked, and the tenant comes from the token. Missing settings return 503. See [docs/AUTH.md](docs/AUTH.md). |
 | `NETVRIO_JWT_JWKS_URL` or `NETVRIO_JWT_HS256_SECRET` | Exactly one: an OIDC provider's HTTPS JWKS endpoint (RS/ES/PS algorithms, e.g. Keycloak), or a shared secret of at least 32 bytes. |
 | `NETVRIO_JWT_TENANT_CLAIM` / `NETVRIO_JWT_ROLES_CLAIM` | Claim names (defaults `tenant_id`, `roles`; dotted paths such as `realm_access.roles` work). Roles: `analyst`, `auditor`, `policy_admin`, `ingest`, `admin`. |
+| `NETVRIO_OIDC_CLIENT_ID` / `NETVRIO_OIDC_SCOPE` | Console sign-in (OIDC authorization code + PKCE, public client) against `NETVRIO_JWT_ISSUER`. Without the client id, production shows "Sign-in is not configured". |
 | `NETVRIO_STREAM_TICKET_SECRET` | Key for the 60-second SSE stream tickets; set it when running more than one API instance. |
 | `NETVRIO_DEMO_MODE` | `true` enables the synthetic traffic generator and demo signer. |
 | `NETVRIO_LIVE_AUTOSTART` | `true` starts synthetic traffic at boot. |
 | `WEBHOOK_SECRET` | Internal webhook HMAC secret (a dummy is used only when `NETVRIO_ENV=test`). |
 | `RAZORPAY_WEBHOOK_SECRET` / `RAZORPAY_TENANT_ID` | Razorpay adapter. Outside test mode a missing tenant id returns 503 instead of filing events under the demo tenant. |
 | `YOUPI_WEBHOOK_SECRET` / `YOUPI_REQUIRE_V2` / `YOUPI_TENANT_ID` | YouPI-PG adapter (same tenant rule). |
+| `RAZORPAY_MODE` / `YOUPI_MODE` / `NETVRIO_INGEST_DATA_MODE` | Data-mode labels ([docs/DATA_MODES.md](docs/DATA_MODES.md)). Gateways default to `test` (labelled `provider_test`); set `live` only for a live account. Direct ingestion is `test_fixture` in test mode, otherwise `NETVRIO_INGEST_DATA_MODE` (default `live_observed`). |
 | `EXPOSURE_FEED_SECRET` / `FINGERPRINT_HMAC_SECRET` | Card exposure ingestion and the shared card-fingerprint key. |
 | `NETVRIO_LLM_CHAIN` / `NETVRIO_LLM_SCOPE` / `NETVRIO_LLM_MAX_PER_MIN` | AI provider order (Groq, Cloudflare, Gemini, NVIDIA, Hugging Face, Grok), which payments get an AI note (`flagged` or `all`) and the per-minute call budget. Keys: `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `HF_API_KEY`/`HF_TOKEN`, `GROK_API_KEY`. |
 | `ABUSE_CH_AUTH_KEY` / `OTX_API_KEY` | abuse.ch ThreatFox and AlienVault OTX feeds (Feodo Tracker, Spamhaus DROP and Tor need no key). |
 | `NETVRIO_ML_ESCALATE` / `NETVRIO_ML_THRESHOLD` | Let the model send ALLOW decisions to review (off by default; on in Docker demo) and the score threshold (0.8). |
+| `NETVRIO_EXPOSURE_TRUST_MIN` | Minimum exposure-report confidence treated as a confirmed compromise (default `0.8`); lower reports are evidence only. |
 | `NETVRIO_PII_ENGINE` | `auto` (Presidio if installed), `presidio` or `regex`. |
 | `NETVRIO_RATE_LIMIT` / `RATE_LIMIT_STORAGE_URI` | Ingest rate limit per client (default `300/minute`) and its storage (`memory://` or `redis://...`). |
 | `NETVRIO_TI_LIVE_FEEDS` / `NETVRIO_TI_REFRESH_S` | Download Tor exit / Spamhaus DROP lists (off by default) and refresh interval. |
@@ -159,12 +162,13 @@ cd frontend && npx vitest run
 
 ## Limitations
 This is a prototype. The API validates JWT bearer tokens outside test mode, but it has **not been tested against a
-live identity provider**, and the React console still signs in with the demo tenant header only, so it works in test
-mode only. The event bus and
+live identity provider**. The console signs in with OIDC + PKCE outside test mode (no refresh tokens yet). The event bus and
 behavioural windows are in-process (single worker), the audit ledger uses SQLite, and live AI providers are
 **not verified**. Synthetic traffic and Razorpay test mode only — no real cardholder data.
 
 The 88.06% recall / 100% precision figures quoted in `docs/` come from a synthetic benchmark scored with the
 legacy `backend/app` agent, not the served pipeline; see the scope note in
-[docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md). The latest security review of the served pipeline is in
+[docs/MODEL_EVALUATION.md](docs/MODEL_EVALUATION.md). On the same synthetic split, the **served** pipeline flags
+73–90% of the fraud scenarios at 47–52% precision and a 24% false-positive rate
+([docs/SERVED_PIPELINE_EVALUATION.md](docs/SERVED_PIPELINE_EVALUATION.md)). Neither is a real-world detection rate. The latest security review of the served pipeline is in
 [docs/RISK_HYPOTHESIS_REVIEW.md](docs/RISK_HYPOTHESIS_REVIEW.md).

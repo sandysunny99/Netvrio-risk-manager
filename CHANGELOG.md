@@ -13,11 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - **Production API authentication** (`backend/auth/`, `backend/api/dependencies.py`): outside test mode every protected route requires a JWT bearer token (OIDC JWKS or a shared HS256 secret); issuer, audience, expiry, `iat` and `sub` are validated, the tenant comes from a token claim and the `x-tenant-id` header is ignored. Missing settings return 503 instead of the old 501 placeholder. Roles `analyst`, `auditor`, `ingest`, `policy_admin`, `admin` are enforced per route. See `docs/AUTH.md`.
+- **Console sign-in** (`frontend/src/services/auth.ts`, `AuthGate.tsx`, `GET /auth/config`): OIDC authorization-code flow with PKCE, no new dependencies; access token in memory only; bearer token on every request; stream tickets with reconnect on expiry; CSP `connect-src` allows the issuer origin.
 - **SSE stream tickets** (`POST /live/stream-ticket`): 60-second tickets replace the `?tenant=` query fallback outside test mode.
 - **Gateway tenant binding fails closed**: Razorpay/YouPI webhooks return 503 outside test mode when `RAZORPAY_TENANT_ID` / `YOUPI_TENANT_ID` is unset, instead of defaulting to `tenant_123`; their status endpoints no longer reveal the tenant id in production.
+- **Data-mode labels** (NRM-01, `backend/api/data_mode.py`): every decision carries a server-assigned `data_mode` (`live_observed`, `provider_test`, `test_fixture`) in its audit record, API response and live-feed event. `/audit` and `/audit/summary` accept a `data_mode` filter; the summary always returns `by_mode` and `mixed_modes`.
+- **Missing inputs are unknown, not low risk** (NRM-09): a missing or invalid amount is no longer treated as 0; it adds an `insufficient_evidence` factor, lowers confidence, and the policy engine sends the event to REVIEW (`INSUFFICIENT_EVIDENCE`). Events without a customer id no longer share one "unknown" velocity window; a missing currency is no longer assumed to be USD.
 - Analyst resolutions record the authenticated subject as `actor` instead of `demo_analyst`.
 
+### Fixed
+- **Low-confidence exposure reports blocked cards** (`backend/api/routes/webhooks.py`, `backend/threat_intel/exposure.py`): any exposure match, even a 0.2-confidence unverified sighting, revoked the token and blocked the payment. Only reports at or above `NETVRIO_EXPOSURE_TRUST_MIN` (default 0.8) now revoke or block; lower ones are evidence.
+
 ### Added
+- **Served-pipeline benchmark** (`evaluation/evaluate_served_pipeline.py`, NRM-08): scores `run_pipeline` itself on the synthetic split, with and without the exposure feed. Results and limits in `docs/SERVED_PIPELINE_EVALUATION.md`.
 - **Honeytokens** (`backend/security/honeytokens.py`): payments carrying a planted decoy token, fingerprint, card id or customer id are blocked with `HONEYTOKEN_TRIGGERED`; webhooks signed with a decoy secret are rejected and flagged as stage `honeytoken`.
 
 ### Documentation

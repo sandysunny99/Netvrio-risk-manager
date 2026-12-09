@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getAccessToken, getAuthConfig, signOutLocally } from './auth';
 import {
   AuditList,
   AuditRecord,
@@ -21,13 +22,37 @@ import {
 export const API_BASE_URL: string =
   import.meta.env.VITE_API_BASE_URL ?? (import.meta.env.DEV ? 'http://localhost:8000' : '');
 
-/** DEMO TENANT CONTEXT — production authentication is not connected in this prototype. */
+/** Demo tenant, used only when the API runs in test mode (auth mode `test_header`). */
 export const DEMO_TENANT = 'tenant_123';
+
+/** Fired when the API rejects the session, so the app can show the sign-in screen again. */
+export const AUTH_REQUIRED_EVENT = 'netvrio:auth-required';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 15000,
-  headers: { 'x-tenant-id': DEMO_TENANT },
+});
+
+/** Identity on every request: bearer token after OIDC sign-in, the demo header in test mode. */
+export function authHeaders(): Record<string, string> {
+  if (getAuthConfig().mode === 'test_header') return { 'x-tenant-id': DEMO_TENANT };
+  const token = getAccessToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+api.interceptors.request.use((request) => {
+  for (const [name, value] of Object.entries(authHeaders())) {
+    if (!request.headers.has(name)) request.headers.set(name, value);
+  }
+  return request;
+});
+
+api.interceptors.response.use(undefined, (error) => {
+  if (error?.response?.status === 401 && getAuthConfig().mode === 'oidc') {
+    signOutLocally();
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
+  }
+  return Promise.reject(error);
 });
 
 export interface WebhookDemoData {
@@ -83,7 +108,7 @@ export const processWebhookDemo = async (
       headers: {
         'content-type': 'application/json',
         'x-signature': signature,
-        'x-tenant-id': options.badTenant ? 'tenant_attacker_999' : DEMO_TENANT,
+        ...(options.badTenant ? { 'x-tenant-id': 'tenant_attacker_999' } : {}),
       },
       transformRequest: [(data) => data],
     });
@@ -113,9 +138,18 @@ export const getAuditStats = async (): Promise<AuditStats> => (await api.get('/a
 
 // ── Real-time ────────────────────────────────────────────────────────────────────────────
 
-/** EventSource cannot send headers, so the demo tenant travels as a query parameter. */
+/**
+ * EventSource cannot send headers. In test mode the demo tenant travels as a query parameter;
+ * after sign-in the console trades its bearer token for a 60-second stream ticket.
+ */
 export const liveStreamUrl = (tenant = DEMO_TENANT): string =>
   `${API_BASE_URL}/live/events?tenant=${encodeURIComponent(tenant)}`;
+
+export async function openLiveStreamUrl(): Promise<string> {
+  if (getAuthConfig().mode === 'test_header') return liveStreamUrl();
+  const { ticket } = (await api.post<{ ticket: string; expires_in: number }>('/live/stream-ticket')).data;
+  return `${API_BASE_URL}/live/events?ticket=${encodeURIComponent(ticket)}`;
+}
 
 export const getLiveSnapshot = async (limit = 300): Promise<LiveSnapshot> =>
   (await api.get('/live/snapshot', { params: { limit } })).data;

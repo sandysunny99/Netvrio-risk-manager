@@ -30,6 +30,8 @@ class RiskAssessment(BaseModel):
     evidence_ids: List[str]
     correlation_id: str
     timestamp: int
+    # Inputs the rules needed but the event did not carry. Missing is unknown, never "low risk".
+    missing_inputs: List[str] = Field(default_factory=list)
 
 class PolicyDecision(BaseModel):
     policy_id: str

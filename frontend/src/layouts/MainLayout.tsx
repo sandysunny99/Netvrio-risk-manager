@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Activity, Menu, PanelLeftClose, PanelLeftOpen, Plug, ScrollText, Search, ShieldAlert, X } from 'lucide-react';
 import { LiveProvider, useLive } from '../hooks/LiveContext';
 import { DEMO_TENANT } from '../services/api';
+import { getAuthConfig, signOut } from '../services/auth';
 import CommandPalette from '../components/CommandPalette';
 import { cx } from '../components/ui';
 import { pendingReviews, resolutionsFrom, trafficEvents } from '../utils/liveMetrics';
@@ -68,10 +69,21 @@ function Sidebar({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
       </nav>
       {!collapsed && (
         <div className="m-3 border-t border-line pt-3 text-xs text-ink-subtle">
-          <p>
-            Tenant <code className="font-mono text-ink-muted">{DEMO_TENANT}</code>
-          </p>
-          <p className="mt-1">Demo tenant header. Production sign-in is not connected yet.</p>
+          {getAuthConfig().mode === 'oidc' ? (
+            <>
+              <p>Signed in with your identity provider.</p>
+              <button type="button" className="mt-1 text-ink-muted underline hover:text-ink" onClick={() => void signOut().then(() => window.location.reload())}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <>
+              <p>
+                Tenant <code className="font-mono text-ink-muted">{DEMO_TENANT}</code>
+              </p>
+              <p className="mt-1">Test mode: demo tenant header, no sign-in.</p>
+            </>
+          )}
         </div>
       )}
     </div>

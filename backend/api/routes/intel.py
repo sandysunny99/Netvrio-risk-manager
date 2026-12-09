@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from backend.api.ratelimit import ingest_limit, limiter
 from backend.api.routes.live import get_operator_tenant, get_stream_tenant, require_demo_mode
 from backend.realtime.bus import event_bus
-from backend.threat_intel.exposure import FINGERPRINT_RE, exposure_store
+from backend.threat_intel.exposure import FINGERPRINT_RE, exposure_store, exposure_trust_min
 from backend.threat_intel.service import threat_intel
 
 router = APIRouter()
@@ -89,7 +89,9 @@ async def ingest_exposures(request: Request):
     except ValidationError:
         raise HTTPException(status_code=400, detail="Schema validation failed") from None
 
-    new, to_revoke = exposure_store.report([f.model_dump() for f in report.findings], report.source)
+    new, to_revoke = exposure_store.report(
+        [f.model_dump() for f in report.findings], report.source, revoke_min_confidence=exposure_trust_min()
+    )
     revoked = 0
     for tenant, tokens in to_revoke.items():
         for token in tokens:

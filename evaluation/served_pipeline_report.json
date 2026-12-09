@@ -1,0 +1,107 @@
+{
+  "scope": "SYNTHETIC benchmark: served pipeline (backend.api.routes.webhooks.run_pipeline)",
+  "warning": "Synthetic data with rule-generated labels. Not a measure of real-world fraud detection.",
+  "split": "test.jsonl",
+  "split_sha256": "76a26e7cef5038a228ba178dc7e1d8e170c4133dc528f28d1764e46609ba8a5f",
+  "records": 300,
+  "exposure_trust_min": 0.8,
+  "labels": {
+    "legitimate": 233,
+    "fraud": 67
+  },
+  "ml_escalation_enabled": false,
+  "runs": [
+    {
+      "configuration": "payload only",
+      "scored": 300,
+      "rejected_by_pipeline": {},
+      "decisions": {
+        "ALLOW": 195,
+        "REVIEW": 105
+      },
+      "decisions_by_label": {
+        "fraud": {
+          "REVIEW": 49,
+          "ALLOW": 18
+        },
+        "legitimate": {
+          "ALLOW": 177,
+          "REVIEW": 56
+        }
+      },
+      "positive_is_review_or_block": {
+        "tp": 49,
+        "fp": 56,
+        "tn": 177,
+        "fn": 18,
+        "precision": 0.4667,
+        "recall": 0.7313,
+        "f1": 0.5698,
+        "false_positive_rate": 0.2403,
+        "false_negative_rate": 0.2687
+      },
+      "positive_is_block_only": {
+        "tp": 0,
+        "fp": 0,
+        "tn": 233,
+        "fn": 67,
+        "precision": null,
+        "recall": 0.0,
+        "f1": 0.0,
+        "false_positive_rate": 0.0,
+        "false_negative_rate": 1.0
+      },
+      "latency_ms": {
+        "median": 2.91,
+        "p95": 3.06
+      }
+    },
+    {
+      "configuration": "payload + exposure feed",
+      "scored": 300,
+      "rejected_by_pipeline": {},
+      "decisions": {
+        "ALLOW": 184,
+        "REVIEW": 74,
+        "BLOCK": 42
+      },
+      "decisions_by_label": {
+        "fraud": {
+          "REVIEW": 18,
+          "BLOCK": 42,
+          "ALLOW": 7
+        },
+        "legitimate": {
+          "ALLOW": 177,
+          "REVIEW": 56
+        }
+      },
+      "positive_is_review_or_block": {
+        "tp": 60,
+        "fp": 56,
+        "tn": 177,
+        "fn": 7,
+        "precision": 0.5172,
+        "recall": 0.8955,
+        "f1": 0.6557,
+        "false_positive_rate": 0.2403,
+        "false_negative_rate": 0.1045
+      },
+      "positive_is_block_only": {
+        "tp": 42,
+        "fp": 0,
+        "tn": 233,
+        "fn": 25,
+        "precision": 1.0,
+        "recall": 0.6269,
+        "f1": 0.7707,
+        "false_positive_rate": 0.0,
+        "false_negative_rate": 0.3731
+      },
+      "latency_ms": {
+        "median": 2.98,
+        "p95": 3.12
+      }
+    }
+  ]
+}

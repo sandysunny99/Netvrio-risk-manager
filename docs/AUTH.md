@@ -52,13 +52,40 @@ Razorpay and YouPI webhooks are authenticated by their HMAC signatures, not by J
 events under `tenant_123`, and the unauthenticated `/status` endpoints no longer reveal the tenant id in
 production (`tenant_bound` says whether one is set).
 
+## Console sign-in
+
+`GET /auth/config` (public, no secrets) tells the console which mode the API is in:
+`test_header`, `oidc` (needs `NETVRIO_JWT_ISSUER` over https plus `NETVRIO_OIDC_CLIENT_ID`; optional
+`NETVRIO_OIDC_SCOPE`, default `openid profile`) or `unconfigured`.
+
+In `oidc` mode the console (`frontend/src/services/auth.ts`, `components/AuthGate.tsx`) runs the
+authorization-code flow with PKCE (S256) as a public client. No new dependencies are involved. It reads
+the issuer's discovery document, checks that its `issuer` matches, redirects to the authorization
+endpoint, and on `/signin/callback` checks `state`, then exchanges the code with the verifier.
+
+- The access token is kept **in memory only**, so a reload means a quick re-sign-in. Only the single-use
+  PKCE transaction (verifier, state, return path) goes to `sessionStorage` across the redirect, and it is
+  deleted on callback. The frontend security test allows exactly that one write.
+- Every API call sends `Authorization: Bearer`. A 401 clears the token and shows the sign-in screen.
+- The SSE stream uses a stream ticket. When the browser gives up on a reconnect (the ticket expired), the
+  console fetches a new ticket and reconnects with backoff.
+- The API's CSP `connect-src` adds the issuer's https origin, so discovery and the token exchange are allowed.
+- Sign-out clears the token and calls the IdP's `end_session_endpoint` when it has one.
+
+Identity-provider client setup (Keycloak names; other providers have equivalents):
+- A public client (client authentication off) with standard flow on and PKCE method S256.
+- Valid redirect URI `https://<console-host>/signin/callback`, and the console origin under Web origins
+  (CORS for the token endpoint).
+- An audience mapper that puts `NETVRIO_JWT_AUDIENCE` in the access token's `aud`, and a mapper for the
+  `tenant_id` claim. Realm roles go in `realm_access.roles`, so set `NETVRIO_JWT_ROLES_CLAIM=realm_access.roles`.
+
 ## Not done yet
 
-- The React console has no sign-in; it only works in test mode. Next step: OIDC authorization-code + PKCE
-  login, bearer token on `fetch`, and the stream-ticket call before opening the SSE connection.
-- Not yet run against a real identity provider (Keycloak or other). Tests use HS256 tokens and an RS256 key
-  with a stubbed JWKS client.
-- `/health/*`, `/integrations/*/status` and `/intel/exposures` (HMAC-signed feed) stay unauthenticated by design.
+- Not yet run against a real identity provider. The tests use HS256 tokens, an RS256 key with a stubbed
+  JWKS client, and a mocked discovery and token endpoint in the frontend tests.
+- No refresh tokens: when the access token expires, the analyst signs in again.
+- `/health/*`, `/integrations/*/status`, `/auth/config` and `/intel/exposures` (an HMAC-signed feed) stay
+  unauthenticated by design.
 
 ## Tests
 

@@ -1,11 +1,12 @@
 import os
 import time
-from typing import Literal
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func
 
+from backend.api.data_mode import ALL_MODES, UNLABELLED
 from backend.api.dependencies import require_roles
 from backend.audit.audit_log import AuditRecordModel, SqlAuditRepository
 from backend.auth.principal import Principal, Role
@@ -14,6 +15,18 @@ from backend.realtime.bus import event_bus
 router = APIRouter()
 
 _reader = require_roles(Role.ANALYST, Role.AUDITOR)
+
+
+DataModeFilter = Literal["live_observed", "provider_test", "test_fixture", "unlabelled"]
+
+
+def _mode_filter(query, data_mode: Optional[str]):
+    if data_mode is None:
+        return query
+    mode_col = AuditRecordModel.record_payload["data_mode"].as_string()
+    if data_mode == UNLABELLED:
+        return query.filter(mode_col.is_(None))
+    return query.filter(mode_col == data_mode)
 
 
 def _audit_reader(principal: Principal = Depends(_reader)) -> str:
@@ -39,6 +52,8 @@ def _safe_summary(record: AuditRecordModel) -> dict:
         "risk_level": payload.get("risk_level"),
         "zombie_detected": bool(payload.get("zombie_detected", False)),
         "reason_codes": list(payload.get("reason_codes") or []),
+        "data_mode": payload.get("data_mode") or UNLABELLED,
+        "missing_inputs": list(payload.get("missing_inputs") or []),
         "record_hash": record.current_hash,
     }
 
@@ -46,13 +61,16 @@ def _safe_summary(record: AuditRecordModel) -> dict:
 @router.get("")
 def list_audit_records(
     limit: int = Query(default=25, ge=1, le=100),
+    data_mode: Optional[DataModeFilter] = None,
     tenant_id: str = Depends(_audit_reader),
 ):
-    """Most recent audit records for the calling tenant only."""
+    """Most recent audit records for the calling tenant only, optionally for one data mode."""
     with audit_repo.Session() as session:
         rows = (
-            session.query(AuditRecordModel)
-            .filter_by(merchant_id=tenant_id, record_type="decision")
+            _mode_filter(
+                session.query(AuditRecordModel).filter_by(merchant_id=tenant_id, record_type="decision"),
+                data_mode,
+            )
             .order_by(AuditRecordModel.id.desc())
             .limit(limit)
             .all()
@@ -67,14 +85,23 @@ def list_audit_records(
 
 
 @router.get("/summary")
-def audit_summary(tenant_id: str = Depends(_audit_reader)):
-    """Aggregate decision counts for the calling tenant, computed in SQL (no full-table load)."""
+def audit_summary(data_mode: Optional[DataModeFilter] = None, tenant_id: str = Depends(_audit_reader)):
+    """Aggregate decision counts for the calling tenant, computed in SQL (no full-table load).
+
+    `by_mode` always splits the total by data mode. Pass `data_mode` to get the other figures for one
+    mode only; without it they span every mode and `mixed_modes` says whether that mixes sources.
+    """
     payload = AuditRecordModel.record_payload
     decision_col = payload["decision"].as_string()
+    mode_col = payload["data_mode"].as_string()
     with audit_repo.Session() as session:
-        base = session.query(AuditRecordModel).filter(
+        tenant_rows = session.query(AuditRecordModel).filter(
             AuditRecordModel.merchant_id == tenant_id, AuditRecordModel.record_type == "decision"
         )
+        by_mode = {m: 0 for m in (*ALL_MODES, UNLABELLED)}
+        for mode, n in tenant_rows.with_entities(mode_col, func.count()).group_by(mode_col).all():
+            by_mode[mode if mode in ALL_MODES else UNLABELLED] += n
+        base = _mode_filter(tenant_rows, data_mode)
         counts = {d: 0 for d in DECISIONS}
         for decision, n in (
             base.with_entities(decision_col, func.count()).group_by(decision_col).all()
@@ -85,6 +112,9 @@ def audit_summary(tenant_id: str = Depends(_audit_reader)):
         zombie = base.filter(payload["zombie_detected"].as_boolean().is_(True)).count()
         avg = base.with_entities(func.avg(payload["risk_score"].as_float())).scalar()
         return {
+            "data_mode": data_mode or "all",
+            "by_mode": by_mode,
+            "mixed_modes": data_mode is None and sum(1 for n in by_mode.values() if n) > 1,
             "total": total,
             "decisions": counts,
             "zombie_detected": zombie,
