@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Lost decisions after a mid-pipeline failure** (`backend/api/routes/webhooks.py`, `backend/security/idempotency.py`): the event-id claim is released when processing fails after it, so a gateway retry is decided instead of being acknowledged as a duplicate and dropped.
 - **Razorpay replay via an unsigned header** (`backend/api/routes/razorpay.py`): de-duplication now keys on the signed payment id + event name; `x-razorpay-event-id` is ignored. A non-object JSON body returns 400 instead of 500.
 
+### Security
+- **Production API authentication** (`backend/auth/`, `backend/api/dependencies.py`): outside test mode every protected route requires a JWT bearer token (OIDC JWKS or a shared HS256 secret); issuer, audience, expiry, `iat` and `sub` are validated, the tenant comes from a token claim and the `x-tenant-id` header is ignored. Missing settings return 503 instead of the old 501 placeholder. Roles `analyst`, `auditor`, `ingest`, `policy_admin`, `admin` are enforced per route. See `docs/AUTH.md`.
+- **SSE stream tickets** (`POST /live/stream-ticket`): 60-second tickets replace the `?tenant=` query fallback outside test mode.
+- **Gateway tenant binding fails closed**: Razorpay/YouPI webhooks return 503 outside test mode when `RAZORPAY_TENANT_ID` / `YOUPI_TENANT_ID` is unset, instead of defaulting to `tenant_123`; their status endpoints no longer reveal the tenant id in production.
+- Analyst resolutions record the authenticated subject as `actor` instead of `demo_analyst`.
+
 ### Added
 - **Honeytokens** (`backend/security/honeytokens.py`): payments carrying a planted decoy token, fingerprint, card id or customer id are blocked with `HONEYTOKEN_TRIGGERED`; webhooks signed with a decoy secret are rejected and flagged as stage `honeytoken`.
 

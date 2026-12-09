@@ -107,7 +107,8 @@ def test_snapshot_is_tenant_scoped_and_accepts_query_tenant():
 
 def test_live_endpoints_refuse_in_production(monkeypatch):
     monkeypatch.setenv("NETVRIO_ENV", "production")
-    assert client.get("/live/snapshot", params={"tenant": "x"}).status_code == 501
+    # The ?tenant= fallback is test-only; production without JWT settings fails closed.
+    assert client.get("/live/snapshot", params={"tenant": "x"}).status_code == 503
 
 
 def test_generator_controls_require_demo_mode(monkeypatch):

@@ -6,11 +6,18 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func
 
-from backend.api.dependencies import get_current_tenant
+from backend.api.dependencies import require_roles
 from backend.audit.audit_log import AuditRecordModel, SqlAuditRepository
+from backend.auth.principal import Principal, Role
 from backend.realtime.bus import event_bus
 
 router = APIRouter()
+
+_reader = require_roles(Role.ANALYST, Role.AUDITOR)
+
+
+def _audit_reader(principal: Principal = Depends(_reader)) -> str:
+    return principal.tenant_id
 
 db_url = os.environ.get("AUDIT_DB_URL", "sqlite:///netvrio_audit.db")
 audit_repo = SqlAuditRepository(db_url)
@@ -39,7 +46,7 @@ def _safe_summary(record: AuditRecordModel) -> dict:
 @router.get("")
 def list_audit_records(
     limit: int = Query(default=25, ge=1, le=100),
-    tenant_id: str = Depends(get_current_tenant),
+    tenant_id: str = Depends(_audit_reader),
 ):
     """Most recent audit records for the calling tenant only."""
     with audit_repo.Session() as session:
@@ -60,7 +67,7 @@ def list_audit_records(
 
 
 @router.get("/summary")
-def audit_summary(tenant_id: str = Depends(get_current_tenant)):
+def audit_summary(tenant_id: str = Depends(_audit_reader)):
     """Aggregate decision counts for the calling tenant, computed in SQL (no full-table load)."""
     payload = AuditRecordModel.record_payload
     decision_col = payload["decision"].as_string()
@@ -87,13 +94,13 @@ def audit_summary(tenant_id: str = Depends(get_current_tenant)):
 
 
 @router.get("/verify")
-def audit_verify_full(tenant_id: str = Depends(get_current_tenant)):
+def audit_verify_full(tenant_id: str = Depends(_audit_reader)):
     """Full re-hash of the whole ledger (O(n)); catches out-of-band edits to old rows."""
     return {"chain_verified": audit_repo.verify_chain(), "scope": "full"}
 
 
 @router.get("/{audit_id}")
-def get_audit(audit_id: str, tenant_id: str = Depends(get_current_tenant)):
+def get_audit(audit_id: str, tenant_id: str = Depends(_audit_reader)):
     with audit_repo.Session() as session:
         # Enforce tenant ownership at query level
         record = session.query(AuditRecordModel).filter_by(audit_id=audit_id, merchant_id=tenant_id).first()
@@ -138,8 +145,9 @@ def _resolutions_for(session, tenant_id: str, audit_ids: list) -> dict:
 
 @router.post("/{audit_id}/resolution")
 def resolve_review(audit_id: str, body: ResolutionRequest, request: Request,
-                   tenant_id: str = Depends(get_current_tenant)):
+                   principal: Principal = Depends(require_roles(Role.ANALYST))):
     """Record an analyst's outcome for a REVIEW decision as its own hash-chained audit record."""
+    tenant_id = principal.tenant_id
     with audit_repo.Session() as session:
         record = session.query(AuditRecordModel).filter_by(
             audit_id=audit_id, merchant_id=tenant_id, record_type="decision"
@@ -162,7 +170,9 @@ def resolve_review(audit_id: str, body: ResolutionRequest, request: Request,
         "record_type": "resolution",
         "resolves": audit_id,
         "action": body.action,
-        "actor": "demo_analyst",  # Production auth is not connected; there is no real identity yet.
+        # The authenticated subject (JWT `sub`); "demo_user" only in test mode.
+        "actor": principal.subject,
+        "actor_auth": principal.auth_method,
     }
     try:
         record_hash = audit_repo.append_record(resolution)
