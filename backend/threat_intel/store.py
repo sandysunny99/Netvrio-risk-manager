@@ -7,6 +7,7 @@ customer data is sent to third parties.
 from collections import deque
 from dataclasses import dataclass, field
 import ipaddress
+import os
 import threading
 import time
 from typing import Deque, Dict, Iterable, List, Optional, Set, Tuple
@@ -16,6 +17,18 @@ IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 
 MAX_NETWORKS_PER_SOURCE = 250_000
 LEARNED_TTL_S = 24 * 3600
+# A match from a source whose last successful refresh is older than its max age is still
+# reported, but flagged stale and down-weighted so old intel cannot drive a block on its own.
+STALE_CONFIDENCE_FACTOR = 0.5
+
+
+def default_max_age_s() -> float:
+    """Max age for live feeds: NETVRIO_TI_MAX_AGE_S, default 48h (8 missed 6h refreshes)."""
+    try:
+        value = float(os.getenv("NETVRIO_TI_MAX_AGE_S", str(48 * 3600)))
+    except ValueError:
+        value = 48 * 3600.0
+    return value if value > 0 else 48 * 3600.0
 
 
 @dataclass(frozen=True)
@@ -25,6 +38,7 @@ class ThreatMatch:
     source: str
     category: str
     confidence: float
+    stale: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -33,6 +47,7 @@ class ThreatMatch:
             "source": self.source,
             "category": self.category,
             "confidence": self.confidence,
+            "stale": self.stale,
         }
 
 
@@ -47,13 +62,26 @@ class SourceState:
     indicators: int = 0
     last_refresh: Optional[float] = None
     last_error: Optional[str] = None
+    # None means the source never goes stale (the static synthetic seed). Live feeds set a max age.
+    max_age_s: Optional[float] = None
     # Prefix length -> set of network addresses (as ints) for O(#prefix lengths) lookups.
     v4: Dict[int, Set[int]] = field(default_factory=dict)
     v6: Dict[int, Set[int]] = field(default_factory=dict)
     # Per-network overrides (seed feeds carry their own category/confidence per entry).
     meta: Dict[Tuple[int, int, int], Tuple[str, float]] = field(default_factory=dict)
 
+    def age_s(self, now: Optional[float] = None) -> Optional[float]:
+        if self.last_refresh is None:
+            return None
+        return max(0.0, (now if now is not None else time.time()) - self.last_refresh)
+
+    def is_stale(self, now: Optional[float] = None) -> bool:
+        age = self.age_s(now)
+        return self.max_age_s is not None and age is not None and age > self.max_age_s
+
     def public(self) -> dict:
+        now = time.time()
+        age = self.age_s(now)
         return {
             "name": self.name,
             "category": self.category,
@@ -64,6 +92,9 @@ class SourceState:
             "indicators": self.indicators,
             "last_refresh": self.last_refresh,
             "last_error": self.last_error,
+            "max_age_s": self.max_age_s,
+            "age_s": round(age, 1) if age is not None else None,
+            "stale": self.is_stale(now),
         }
 
 
@@ -154,12 +185,15 @@ class IndicatorStore:
             for st in self._sources.values():
                 if not st.enabled:
                     continue
+                stale = st.is_stale(now)
                 table = st.v4 if ip.version == 4 else st.v6
                 for prefix, nets in table.items():
                     net_int = (ip_int >> (bits - prefix)) << (bits - prefix) if prefix else 0
                     if net_int in nets:
                         category, conf = st.meta.get((ip.version, prefix, net_int), (st.category, st.confidence))
-                        found.append(ThreatMatch("ip", mask_ip(ip), st.name, category, conf))
+                        if stale:
+                            conf = round(conf * STALE_CONFIDENCE_FACTOR, 3)
+                        found.append(ThreatMatch("ip", mask_ip(ip), st.name, category, conf, stale=stale))
                         break
             learned = self._learned_ips.get((tenant_id, ip_int))
             if learned and learned[1] > now:

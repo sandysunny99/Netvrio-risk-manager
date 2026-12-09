@@ -203,6 +203,10 @@ export interface ThreatSource {
   indicators: number;
   last_refresh: number | null;
   last_error: string | null;
+  /** Seconds after the last refresh before matches are flagged stale; null = never stale (seed). */
+  max_age_s?: number | null;
+  age_s?: number | null;
+  stale?: boolean;
 }
 
 export interface IntelStatus {

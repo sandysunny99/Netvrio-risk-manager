@@ -19,7 +19,7 @@ import os
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from backend.threat_intel.store import IndicatorStore, SourceState, parse_public_networks
+from backend.threat_intel.store import IndicatorStore, SourceState, default_max_age_s, parse_public_networks
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +161,9 @@ def live_feeds_enabled() -> bool:
 
 
 def register_live_sources(store: IndicatorStore) -> None:
+    max_age = default_max_age_s()
     for spec in FEEDS:
+        spec.state.max_age_s = max_age
         spec.state.enabled = live_feeds_enabled() and spec.active()
         if spec.key_env is None or spec.active():
             store.register_source(spec.state)
