@@ -94,11 +94,15 @@ Set `YOUPI_WEBHOOK_SECRET` (optionally `YOUPI_REQUIRE_V2=true`, `YOUPI_TENANT_ID
 | Variable | Purpose |
 |---|---|
 | `NETVRIO_ENV` | `test` enables the demo tenant header (`x-tenant-id`). **Unset means production** (fail closed): header auth and the dummy webhook secret are refused. |
+| `NETVRIO_JWT_ISSUER` / `NETVRIO_JWT_AUDIENCE` | Required outside test mode. Every API call needs `Authorization: Bearer <JWT>`; signature, `iss`, `aud`, `exp`, `iat` and `sub` are checked, and the tenant comes from the token. Missing settings return 503. See [docs/AUTH.md](docs/AUTH.md). |
+| `NETVRIO_JWT_JWKS_URL` or `NETVRIO_JWT_HS256_SECRET` | Exactly one: an OIDC provider's HTTPS JWKS endpoint (RS/ES/PS algorithms, e.g. Keycloak), or a shared secret of at least 32 bytes. |
+| `NETVRIO_JWT_TENANT_CLAIM` / `NETVRIO_JWT_ROLES_CLAIM` | Claim names (defaults `tenant_id`, `roles`; dotted paths such as `realm_access.roles` work). Roles: `analyst`, `auditor`, `policy_admin`, `ingest`, `admin`. |
+| `NETVRIO_STREAM_TICKET_SECRET` | Key for the 60-second SSE stream tickets; set it when running more than one API instance. |
 | `NETVRIO_DEMO_MODE` | `true` enables the synthetic traffic generator and demo signer. |
 | `NETVRIO_LIVE_AUTOSTART` | `true` starts synthetic traffic at boot. |
 | `WEBHOOK_SECRET` | Internal webhook HMAC secret (a dummy is used only when `NETVRIO_ENV=test`). |
-| `RAZORPAY_WEBHOOK_SECRET` / `RAZORPAY_TENANT_ID` | Razorpay adapter. |
-| `YOUPI_WEBHOOK_SECRET` / `YOUPI_REQUIRE_V2` / `YOUPI_TENANT_ID` | YouPI-PG adapter. |
+| `RAZORPAY_WEBHOOK_SECRET` / `RAZORPAY_TENANT_ID` | Razorpay adapter. Outside test mode a missing tenant id returns 503 instead of filing events under the demo tenant. |
+| `YOUPI_WEBHOOK_SECRET` / `YOUPI_REQUIRE_V2` / `YOUPI_TENANT_ID` | YouPI-PG adapter (same tenant rule). |
 | `EXPOSURE_FEED_SECRET` / `FINGERPRINT_HMAC_SECRET` | Card exposure ingestion and the shared card-fingerprint key. |
 | `NETVRIO_LLM_CHAIN` / `NETVRIO_LLM_SCOPE` / `NETVRIO_LLM_MAX_PER_MIN` | AI provider order (Groq, Cloudflare, Gemini, NVIDIA, Hugging Face, Grok), which payments get an AI note (`flagged` or `all`) and the per-minute call budget. Keys: `GROQ_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN`, `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `HF_API_KEY`/`HF_TOKEN`, `GROK_API_KEY`. |
 | `ABUSE_CH_AUTH_KEY` / `OTX_API_KEY` | abuse.ch ThreatFox and AlienVault OTX feeds (Feodo Tracker, Spamhaus DROP and Tor need no key). |
@@ -141,7 +145,9 @@ cd frontend && npx vitest run
 * **Smoke test:** `python scripts/demo_smoke_test.py` against a running API — 8/8
 
 ## Limitations
-This is a prototype. Production authentication is **not connected** (demo tenant header only), the event bus and
+This is a prototype. The API validates JWT bearer tokens outside test mode, but it has **not been tested against a
+live identity provider**, and the React console still signs in with the demo tenant header only, so it works in test
+mode only. The event bus and
 behavioural windows are in-process (single worker), the audit ledger uses SQLite, and live AI providers are
 **not verified**. Synthetic traffic and Razorpay test mode only — no real cardholder data.
 

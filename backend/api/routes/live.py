@@ -7,7 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.api.dependencies import get_tenant_auth_provider
+from backend.api.dependencies import TestTenantAuthProvider, get_current_principal, get_tenant_auth_provider
+from backend.auth import stream_tickets
+from backend.auth.principal import ALL_ROLES, Principal, Role
 from backend.realtime.bus import event_bus
 from backend.realtime.generator import get_generator
 from backend.runtime_env import demo_mode_enabled
@@ -17,18 +19,46 @@ router = APIRouter()
 HEARTBEAT_SECONDS = 15.0
 
 
-def get_stream_tenant(request: Request, tenant: Optional[str] = Query(default=None, max_length=100)) -> str:
-    """Browsers' EventSource cannot set headers, so the demo tenant may also arrive as ?tenant=.
+def get_stream_principal(
+    request: Request,
+    tenant: Optional[str] = Query(default=None, max_length=100),
+    ticket: Optional[str] = Query(default=None, max_length=4096),
+) -> Principal:
+    """Authenticate stream-style GET endpoints.
 
-    The same auth provider is consulted first, so production mode still refuses (501) exactly as
-    for every other endpoint; the query fallback only applies to the TEST provider.
+    Order: a short-lived `?ticket=` (EventSource cannot send headers), then the normal provider
+    (bearer JWT in production, demo header in test mode). The `?tenant=` query fallback is only
+    honoured by the TEST provider; production ignores it and requires a ticket or a bearer token.
     """
+    if ticket:
+        return stream_tickets.redeem(ticket)
     provider = get_tenant_auth_provider()
-    if request.headers.get("x-tenant-id") or not tenant:
-        return provider.authenticate(request)
-    if provider.__class__.__name__ != "TestTenantAuthProvider":
-        return provider.authenticate(request)
-    return tenant
+    if tenant and not request.headers.get("x-tenant-id") and isinstance(provider, TestTenantAuthProvider):
+        return Principal(subject="demo_user", tenant_id=tenant, roles=ALL_ROLES, auth_method="test_header")
+    return provider.authenticate_principal(request)
+
+
+def require_stream_roles(*roles: Role):
+    accepted = frozenset(roles) | {Role.ADMIN}
+
+    def _check(principal: Principal = Depends(get_stream_principal)) -> Principal:
+        if not principal.roles.intersection(accepted):
+            raise HTTPException(status_code=403, detail="Insufficient role")
+        return principal
+
+    return _check
+
+
+_stream_reader = require_stream_roles(Role.ANALYST, Role.AUDITOR)
+_operator = require_stream_roles()  # admin only
+
+
+def get_stream_tenant(principal: Principal = Depends(_stream_reader)) -> str:
+    return principal.tenant_id
+
+
+def get_operator_tenant(principal: Principal = Depends(_operator)) -> str:
+    return principal.tenant_id
 
 
 def require_demo_mode() -> None:
@@ -38,6 +68,14 @@ def require_demo_mode() -> None:
 
 def _sse(event: dict) -> str:
     return f"id: {event.get('seq', '')}\nevent: decision\ndata: {json.dumps(event, separators=(',', ':'), default=str)}\n\n"
+
+
+@router.post("/stream-ticket")
+def stream_ticket(principal: Principal = Depends(get_current_principal)):
+    """Exchange a bearer token (or the demo header in test mode) for a 60-second stream ticket."""
+    if not principal.has_any(Role.ANALYST, Role.AUDITOR, Role.ADMIN):
+        raise HTTPException(status_code=403, detail="Insufficient role")
+    return stream_tickets.issue(principal)
 
 
 @router.get("/events")
@@ -84,14 +122,14 @@ class GeneratorUpdate(BaseModel):
 
 
 @router.get("/generator")
-def generator_status(tenant_id: str = Depends(get_stream_tenant), _: None = Depends(require_demo_mode)):
+def generator_status(tenant_id: str = Depends(get_operator_tenant), _: None = Depends(require_demo_mode)):
     return get_generator(tenant_id).status()
 
 
 @router.post("/generator")
 async def update_generator(
     update: GeneratorUpdate,
-    tenant_id: str = Depends(get_stream_tenant),
+    tenant_id: str = Depends(get_operator_tenant),
     _: None = Depends(require_demo_mode),
 ):
     gen = get_generator(tenant_id)

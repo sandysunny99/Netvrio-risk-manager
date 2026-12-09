@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from backend.api.ratelimit import ingest_limit, limiter
-from backend.api.routes.live import get_stream_tenant, require_demo_mode
+from backend.api.routes.live import get_operator_tenant, get_stream_tenant, require_demo_mode
 from backend.realtime.bus import event_bus
 from backend.threat_intel.exposure import FINGERPRINT_RE, exposure_store
 from backend.threat_intel.service import threat_intel
@@ -30,7 +30,7 @@ def intel_matches(limit: int = Query(default=50, ge=1, le=200), tenant_id: str =
 
 
 @router.post("/refresh")
-async def intel_refresh(tenant_id: str = Depends(get_stream_tenant), _: None = Depends(require_demo_mode)):
+async def intel_refresh(tenant_id: str = Depends(get_operator_tenant), _: None = Depends(require_demo_mode)):
     results = await asyncio.to_thread(threat_intel.refresh)
     return {"results": results, **threat_intel.status(tenant_id)}
 

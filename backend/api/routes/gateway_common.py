@@ -8,14 +8,40 @@ deliveries they think failed, so a delivery that was already processed is acknow
 import hashlib
 import hmac
 import json
+import os
 import uuid
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from backend.api.dependencies import get_webhook_secret
 from backend.api.routes.webhooks import process_and_publish
+from backend.runtime_env import is_production, is_test_env
 from backend.security.idempotency import get_idempotency_store
+
+DEMO_TENANT = "tenant_123"
+
+
+def gateway_tenant(env_var: str) -> str:
+    """The tenant a gateway webhook secret belongs to.
+
+    A gateway signs with one merchant-level secret, so the tenant is bound by configuration, not by
+    the request. Outside test mode a missing binding is a configuration error (fail closed) rather
+    than silently filing real payments under the demo tenant.
+    """
+    tenant = os.getenv(env_var, "").strip()
+    if tenant:
+        return tenant
+    if is_test_env():
+        return DEMO_TENANT
+    raise HTTPException(status_code=503, detail=f"Server Configuration Error: Missing {env_var}")
+
+
+def tenant_for_status(env_var: str):
+    """Status endpoints are unauthenticated, so production does not reveal the tenant id."""
+    if is_production():
+        return None
+    return os.getenv(env_var, "").strip() or (DEMO_TENANT if is_test_env() else None)
 
 
 def run_gateway_event(normalized: dict, tenant_id: str, request: Request, source: str, scenario: str) -> JSONResponse:

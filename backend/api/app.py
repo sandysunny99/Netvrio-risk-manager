@@ -83,7 +83,7 @@ app.add_middleware(
     # No cookies/credentials are used by the dashboard; tenant context travels in a header.
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["content-type", "x-signature", "x-tenant-id", "x-correlation-id"],
+    allow_headers=["authorization", "content-type", "x-signature", "x-tenant-id", "x-correlation-id"],
 )
 
 app.include_router(health.router, prefix="/health", tags=["Health"])

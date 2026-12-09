@@ -11,10 +11,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from backend.api.dependencies import get_current_tenant, get_webhook_secret
+from backend.api.dependencies import get_webhook_secret, require_roles
 from backend.api.models import WebhookPayload
 from backend.api.ratelimit import ingest_limit, limiter
 from backend.audit.audit_log import SqlAuditRepository
+from backend.auth.principal import Principal, Role
 from backend.evidence.builder import EvidenceBuilder
 from backend.llm.chain import budget as llm_budget
 from backend.llm.chain import build_active, scope_all
@@ -537,9 +538,10 @@ def process_and_publish(
 @limiter.limit(ingest_limit)
 async def process_payment_webhook(
     request: Request,
-    tenant_id: str = Depends(get_current_tenant),
+    principal: Principal = Depends(require_roles(Role.INGEST)),
     webhook_secret: str = Depends(get_webhook_secret),
 ):
+    tenant_id = principal.tenant_id
     correlation_id = getattr(request.state, "correlation_id", f"corr_{uuid.uuid4()}")
     raw_body = await request.body()
     result = process_and_publish(
