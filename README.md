@@ -27,7 +27,7 @@ Design direction and the anti-slop delivery gate: [DESIGN.md](DESIGN.md). Full a
 ## Key capabilities
 1. **One pipeline for everything** — `run_pipeline()` in `backend/api/routes/webhooks.py` is used by the webhook API, the live generator and the Razorpay adapter.
 2. **Real-time stream** — in-process, tenant-scoped event bus (`backend/realtime/bus.py`) pushed to the browser over SSE (`GET /live/events`).
-3. **Observed behaviour** — customer velocity and dead-token reuse are computed from accepted traffic with sliding windows (`backend/realtime/velocity.py`), not taken on trust from the caller.
+3. **Observed behaviour** — customer velocity and dead-token reuse are computed from accepted traffic with sliding windows (`backend/realtime/velocity.py`), not taken on trust from the caller. Outside test mode the counters live in SQL, so all workers share them (`NETVRIO_VELOCITY_BACKEND=memory|sql`).
 4. **Zombie Card Saver** — detects reuse of expired/replaced or compromised credentials and recommends step-up or revocation; token revocation in the legacy service is gated by the PolicyEngine (R-001).
 5. **Razorpay adapter** — verifies `X-Razorpay-Signature`, drops card details/e-mail/phone, pseudonymizes customers, converts paise → rupees, de-duplicates retries on the signed payment id + event name (the `x-razorpay-event-id` header is not signed, so it is not trusted).
 6. **AI advisory with deterministic authority** — LLM output must cite trusted evidence IDs and can never override the policy engine; with no provider configured the pipeline fails safe.

@@ -30,7 +30,7 @@ from backend.observability.tracing import tracer
 from backend.policy.engine import PolicyEngine
 from backend.policy.models import MerchantPolicy, SecurityValidationResult
 from backend.realtime.bus import event_bus
-from backend.realtime.velocity import behaviour_tracker
+from backend.realtime.velocity import get_behaviour_tracker
 from backend.risk.engine import DeterministicRiskEngine
 from backend.risk.models import ActionDecision
 from backend.risk.zombie_card_saver import ZombieCardSaver
@@ -247,7 +247,7 @@ def run_pipeline(
             zombie_input = normalize_zombie_input(payload_obj, safe_payload)
 
             # 6b. Observed behaviour (sliding windows over accepted traffic) — never lower than supplied signals
-            observed = behaviour_tracker.observe(
+            observed = get_behaviour_tracker().observe(
                 tenant_id, risk_input.get("customer_id"), payload_obj.token or payload_obj.fingerprint,
                 zombie_input.get("card_lifecycle"),
             )
