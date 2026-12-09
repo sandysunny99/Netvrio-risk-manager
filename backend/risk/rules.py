@@ -15,13 +15,18 @@ def evaluate_velocity(velocity: int) -> RiskFactor:
 
 
 def evaluate_threat_intel(matches) -> RiskFactor:
-    """matches: iterable of (category, confidence) from local threat-intel IP lookups."""
+    """matches: iterable of (category, confidence[, stale]) from local threat-intel IP lookups.
+
+    Stale matches arrive with their confidence already down-weighted by the indicator store.
+    """
     best = max(matches, key=lambda m: m[1], default=None)
     if not best:
         return RiskFactor(name="no_threat_intel", description="No threat-intel match", score_impact=0.0)
-    category, confidence = best
+    category, confidence = best[0], best[1]
+    stale = bool(best[2]) if len(best) > 2 else False
+    note = ", stale source" if stale else ""
     return RiskFactor(
         name=f"threat_intel_{category}",
-        description=f"Source IP listed as {category.replace('_', ' ')} (confidence {confidence:.2f})",
+        description=f"Source IP listed as {category.replace('_', ' ')} (confidence {confidence:.2f}{note})",
         score_impact=round(60.0 * float(confidence), 1),
     )

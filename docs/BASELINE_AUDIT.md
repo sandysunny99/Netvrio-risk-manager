@@ -37,7 +37,7 @@ Earlier review: [RISK_HYPOTHESIS_REVIEW.md](RISK_HYPOTHESIS_REVIEW.md).
 | NRM-12 Unsupported AI explanations | **Partly confirmed** | Cited evidence IDs are checked, but claims inside the explanation text are not. |
 | NRM-13 Unsafe automation | Not present | No mutation capability. |
 | NRM-14 Decision lineage | **Partly confirmed** | Hash-chained audit and OpenTelemetry exist; no per-case timeline joining receipt, decision, review and outcome. |
-| NRM-15 Stale threat intel | **Confirmed** | Feed load errors are recorded, but old indicators keep matching with no freshness flag. |
+| NRM-15 Stale threat intel | **Fixed (P1)** | Live feeds carry a max age (`NETVRIO_TI_MAX_AGE_S`, default 48h). Matches from a source past it are flagged `stale` and their confidence is halved, so stale intel alone stays below the MEDIUM line. Source status shows `age_s` and `stale`; the static synthetic seed never goes stale. |
 | NRM-16 Supply chain | **Confirmed** | `backend/requirements.txt` uses `>=` ranges, no pins or hashes. CI runs Bandit, pip-audit, Gitleaks. |
 | NRM-17 Misleading outcomes | **Partly confirmed** | Analyst APPROVE/DECLINE is recorded, but there is no separate verified fraud-outcome label. |
 
