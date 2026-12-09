@@ -8,7 +8,7 @@ export function cx(...classes: Array<string | false | null | undefined>): string
 
 /** Flat container. Elevation is reserved for overlays (drawer, palette), so panels carry no shadow. */
 export function Panel({ children, className, as: Tag = 'section' }: { children: ReactNode; className?: string; as?: 'section' | 'div' }) {
-  return <Tag className={cx('rounded-md border border-line bg-surface', className)}>{children}</Tag>;
+  return <Tag className={cx('depth rounded-md border border-line bg-surface', className)}>{children}</Tag>;
 }
 
 export function PanelHeader({ title, subtitle, action }: { title: ReactNode; subtitle?: ReactNode; action?: ReactNode }) {

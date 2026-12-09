@@ -26,7 +26,7 @@ const NAV = [
 /** Shield mark: a flat monoline outline. No gradient, glow or AI sparkle (anti-slop R-01, R-04). */
 function Mark() {
   return (
-    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden className="shrink-0">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden className="mark-3d shrink-0">
       <path d="M12 2.5 4 5.5v6.2c0 4.6 3.3 8.3 8 9.8 4.7-1.5 8-5.2 8-9.8V5.5z" fill="none" stroke="#a996ff" strokeWidth="1.6" />
       <path d="M8.5 12.2 11 14.6l4.6-5" fill="none" stroke="#ecebe7" strokeWidth="1.6" />
     </svg>
@@ -137,6 +137,7 @@ function Shell() {
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
+      <div className="horizon" aria-hidden />
       <aside
         className={cx(
           'fixed inset-y-0 left-0 z-30 hidden border-r border-line bg-surface lg:block',
@@ -162,8 +163,8 @@ function Shell() {
         </div>
       )}
 
-      <div className={collapsed ? 'lg:pl-16' : 'lg:pl-60'}>
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-canvas px-3 sm:px-5">
+      <div className={cx('relative z-10', collapsed ? 'lg:pl-16' : 'lg:pl-60')}>
+        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-canvas/80 px-3 backdrop-blur-md sm:px-5">
           <button
             className="flex h-11 w-11 items-center justify-center text-ink-muted hover:text-ink lg:hidden"
             onClick={() => setMobileOpen(true)}
@@ -198,7 +199,9 @@ function Shell() {
         </div>
 
         <main className="mx-auto w-full max-w-[1400px] px-3 py-5 sm:px-5">
-          <Outlet />
+          <div key={pathname} className="page-enter">
+            <Outlet />
+          </div>
         </main>
       </div>
 

@@ -33,3 +33,29 @@ describe('AgentFlow', () => {
     expect(onSelect).toHaveBeenCalledWith('b');
   });
 });
+
+describe('AgentFlow motion follows the trace', () => {
+  it('animates flow only on edges whose agents both completed, and never a running halo without a running trace', () => {
+    const { container, rerender } = render(<AgentFlow specs={SPECS} />);
+    expect(container.querySelectorAll('[data-testid="edge-flow"]').length).toBe(0);
+    expect(container.querySelector('[data-testid="running-halo"]')).toBeNull();
+
+    rerender(<AgentFlow specs={SPECS} trace={[trace('a', 'completed'), trace('b', 'failed')]} />);
+    expect(container.querySelectorAll('[data-testid="edge-flow"]').length).toBe(0);
+
+    rerender(<AgentFlow specs={SPECS} trace={[trace('a', 'completed'), trace('b', 'completed')]} />);
+    expect(container.querySelectorAll('[data-testid="edge-flow"]').length).toBe(1);
+
+    rerender(<AgentFlow specs={SPECS} trace={[trace('a', 'completed'), trace('b', 'running')]} />);
+    expect(container.querySelectorAll('[data-testid="running-halo"]').length).toBe(1);
+    expect(container.querySelectorAll('[data-testid="edge-flow"]').length).toBe(0);
+  });
+
+  it('offers a replay of a recorded run only when there is one', () => {
+    const { rerender } = render(<AgentFlow specs={SPECS} />);
+    expect(screen.queryByRole('button', { name: 'Replay recorded run' })).not.toBeInTheDocument();
+    rerender(<AgentFlow specs={SPECS} trace={[trace('a', 'completed')]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Replay recorded run' }));
+    expect(screen.getByRole('button', { name: 'Agent A: Completed' })).toBeInTheDocument();
+  });
+});

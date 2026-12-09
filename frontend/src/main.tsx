@@ -7,6 +7,7 @@ import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import App from './App.tsx'
 import './index.css'
+import './motion.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <StrictMode>

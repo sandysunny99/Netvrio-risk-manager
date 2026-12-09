@@ -450,7 +450,7 @@ export default function Investigations() {
             ) : cases.length === 0 ? (
               <p className="p-4 text-sm text-ink-subtle">No cases here. Cases open automatically when a payment is sent to review or blocked; start synthetic traffic on Live operations to generate some.</p>
             ) : (
-              cases.map((c) => <CaseRow key={c.case_id} c={c} active={c.case_id === selected} onClick={() => setParams({ case: c.case_id })} />)
+              cases.map((c, i) => <div key={c.case_id} className="stagger" style={{ ['--i' as string]: Math.min(i, 12) }}><CaseRow c={c} active={c.case_id === selected} onClick={() => setParams({ case: c.case_id })} /></div>)
             )}
           </div>
         </Panel>

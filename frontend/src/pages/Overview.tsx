@@ -9,13 +9,19 @@ import { computeMetrics } from '../utils/liveMetrics';
 import { DecisionTimeline, RiskHistogram, TimelineLegend } from '../components/LiveCharts';
 import { ago, humanize, money, SeverityTag } from '../components/caseUi';
 import { cx, DecisionTag, PageHeader, Panel, PanelHeader, Tag } from '../components/ui';
+import { CountUp, Tilt } from '../components/motion';
+import DecisionCore from '../components/DecisionCore';
 
-function Stat({ label, value, tone, hint }: { label: string; value: string | number; tone?: string; hint?: string }) {
+function Stat({ label, value, format, tone, hint, i }: { label: string; value: number | null; format?: (n: number) => string; tone?: string; hint?: string; i: number }) {
   return (
-    <div className="min-w-[130px] flex-1 px-4 py-3">
-      <p className="text-xs text-ink-subtle">{label}</p>
-      <p className={cx('font-mono text-2xl tabular-nums', tone ?? 'text-ink')}>{value}</p>
-      {hint && <p className="text-xs text-ink-subtle">{hint}</p>}
+    <div className="stagger" style={{ ['--i' as string]: i }}>
+    <Tilt className="depth h-full rounded-md border border-line bg-surface">
+      <div className="lift px-4 py-3">
+        <p className="text-xs text-ink-subtle">{label}</p>
+        <p className={cx('font-mono text-2xl tabular-nums', tone ?? 'text-ink')}>{value === null ? '–' : <CountUp value={value} format={format} />}</p>
+        {hint && <p className="text-xs text-ink-subtle">{hint}</p>}
+      </div>
+    </Tilt>
     </div>
   );
 }
@@ -57,42 +63,61 @@ export default function Overview() {
         description="What needs a human now, and whether the system can be trusted right now. Every number is computed from recorded events, cases and runs."
       />
 
-      {/* The one decision first */}
-      <Panel className="flex flex-wrap items-center gap-4 border-accent/40 bg-accent-soft px-5 py-4">
-        <div className="flex-1">
-          <p className="text-xs uppercase tracking-wide text-accent">Next decision</p>
-          {urgent[0] ? (
-            <p className="mt-1 text-base text-ink">
-              {humanize(urgent[0].severity)} case: <span className="font-mono">{money(urgent[0].amount, urgent[0].currency)}</span>, {urgent[0].headline}
-              <span className="text-ink-subtle"> · {ago(urgent[0].created_at)}</span>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        {/* The one decision first */}
+        <Tilt max={4} className="depth flex flex-col justify-between gap-4 rounded-md border border-accent/40 bg-accent-soft px-5 py-5">
+          <div className="lift">
+            <p className="flex items-center gap-2 text-xs uppercase tracking-wide text-accent">
+              {urgent[0] && <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-accent text-accent" aria-hidden />}
+              Next decision
             </p>
-          ) : (
-            <p className="mt-1 text-base text-ink">No open cases. Nothing is waiting on you.</p>
+            {urgent[0] ? (
+              <p className="mt-2 text-lg leading-snug text-ink">
+                {humanize(urgent[0].severity)} case: <span className="font-mono">{money(urgent[0].amount, urgent[0].currency)}</span>, {urgent[0].headline}
+                <span className="text-ink-subtle"> · {ago(urgent[0].created_at)}</span>
+              </p>
+            ) : (
+              <p className="mt-2 text-lg text-ink">No open cases. Nothing is waiting on you.</p>
+            )}
+          </div>
+          <div className="lift flex flex-wrap gap-2">
+            {(['critical', 'high', 'medium', 'low'] as const).map((sev) => (
+              <span key={sev} className="flex items-baseline gap-1.5 rounded border border-line bg-canvas/50 px-2.5 py-1.5">
+                <span className={cx('font-mono text-lg tabular-nums', sev === 'critical' || sev === 'high' ? 'text-block' : sev === 'medium' ? 'text-review' : 'text-ink')}>
+                  <CountUp value={counts?.by_severity[sev] ?? 0} />
+                </span>
+                <span className="text-xs text-ink-subtle">{humanize(sev)} open</span>
+              </span>
+            ))}
+          </div>
+          {urgent[0] && (
+            <Link to={`/investigations?case=${urgent[0].case_id}`} className="lift flex w-fit items-center gap-1.5 rounded border border-accent/60 bg-canvas/40 px-3 py-1.5 text-sm text-ink hover:bg-accent-soft">
+              Open case <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
           )}
-        </div>
-        {urgent[0] && (
-          <Link to={`/investigations?case=${urgent[0].case_id}`} className="flex items-center gap-1.5 rounded border border-accent/60 px-3 py-1.5 text-sm text-ink hover:bg-accent-soft">
-            Open case <ArrowRight className="h-4 w-4" aria-hidden />
-          </Link>
-        )}
-      </Panel>
+        </Tilt>
+        <Panel>
+          <PanelHeader title="Decision mix" subtitle={`Pipeline outcomes for the ${m.total.toLocaleString()} events in the live buffer`} />
+          <DecisionCore allow={m.allow} review={m.review} block={m.block} rejected={m.rejected} />
+        </Panel>
+      </div>
 
-      <Panel className="flex flex-wrap divide-x divide-line">
-        <Stat label="Throughput" value={`${m.tps.toFixed(1)}/s`} hint={state === 'live' ? 'stream live' : humanize(state)} tone={state === 'live' ? 'text-ink' : 'text-review'} />
-        <Stat label="Review backlog" value={active.length} tone={active.length ? 'text-review' : 'text-ink'} hint={`${uninvestigated} not investigated`} />
-        <Stat label="Critical / high" value={(counts?.by_severity.critical ?? 0) + (counts?.by_severity.high ?? 0)} tone="text-block" />
-        <Stat label="Confirmed fraud" value={counts?.by_outcome.confirmed_fraud ?? 0} hint={`${counts?.by_outcome.legitimate ?? 0} legitimate`} />
-        <Stat label="Approval rate" value={m.approvalRate === null ? '–' : `${m.approvalRate.toFixed(1)}%`} hint="last 3 min" />
-        <Stat label="Pipeline p95" value={m.p95 === null ? '–' : `${m.p95.toFixed(0)} ms`} />
-      </Panel>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <Stat i={0} label="Throughput" value={m.tps} format={(n) => `${n.toFixed(1)}/s`} hint={state === 'live' ? 'stream live' : humanize(state)} tone={state === 'live' ? 'text-ink' : 'text-review'} />
+        <Stat i={1} label="Review backlog" value={active.length} tone={active.length ? 'text-review' : 'text-ink'} hint={`${uninvestigated} not investigated`} />
+        <Stat i={2} label="Critical / high" value={(counts?.by_severity.critical ?? 0) + (counts?.by_severity.high ?? 0)} tone="text-block" />
+        <Stat i={3} label="Confirmed fraud" value={counts?.by_outcome.confirmed_fraud ?? 0} hint={`${counts?.by_outcome.legitimate ?? 0} legitimate`} />
+        <Stat i={4} label="Approval rate" value={m.approvalRate} format={(n) => `${n.toFixed(1)}%`} hint="last 3 min" />
+        <Stat i={5} label="Pipeline p95" value={m.p95} format={(n) => `${n.toFixed(0)} ms`} />
+      </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Panel>
           <PanelHeader title="Recent critical cases" subtitle="Highest severity first" action={<Link to="/investigations" className="text-xs text-accent hover:underline">All cases</Link>} />
           {urgent.length === 0 ? <p className="px-4 py-6 text-sm text-ink-subtle">No active cases.</p> : (
             <ul>
-              {urgent.map((c) => (
-                <li key={c.case_id}>
+              {urgent.map((c, i) => (
+                <li key={c.case_id} className="stagger" style={{ ['--i' as string]: i }}>
                   <Link to={`/investigations?case=${c.case_id}`} className="flex items-center gap-3 border-b border-line/60 px-4 py-2.5 text-sm hover:bg-raised">
                     <SeverityTag severity={c.severity} />
                     <span className="w-28 font-mono tabular-nums text-ink">{money(c.amount, c.currency)}</span>
@@ -111,8 +136,8 @@ export default function Overview() {
             <PanelHeader title="Agent activity" subtitle="Recorded investigation runs" action={<Link to="/agentic" className="text-xs text-accent hover:underline">Open</Link>} />
             {runs.length === 0 ? <p className="px-4 py-4 text-sm text-ink-subtle">No runs yet.</p> : (
               <ul>
-                {runs.slice(0, 5).map((r) => (
-                  <li key={r.run_id}>
+                {runs.slice(0, 5).map((r, i) => (
+                  <li key={r.run_id} className="stagger" style={{ ['--i' as string]: i }}>
                     <Link to={`/agentic?run=${r.run_id}`} className="flex items-center gap-3 border-b border-line/60 px-4 py-2 text-sm hover:bg-raised">
                       <span className="flex w-24 gap-0.5">
                         {r.agents.map((a) => <span key={a.agent} className={cx('h-2 flex-1 rounded-sm', a.status === 'completed' ? 'bg-allow' : a.status === 'failed' ? 'bg-block' : a.status === 'abstained' ? 'bg-review' : 'bg-line-strong')} />)}
