@@ -1,13 +1,13 @@
 # Documentation Index
 
 ## For Hackathon Judges
-- [5-Minute Demo Runbook](HACKATHON_DEMO.md) ← **START HERE**
-- [2-Minute Video Screenplay](DEMO_RECORDING_SCRIPT.md)
-- [Project Story & Narrative](HACKATHON_STORY.md)
-- [Final Project Audit](FINAL_PROJECT_AUDIT.md)
+- [5-Minute Demo Runbook](archive/HACKATHON_DEMO.md) ← **START HERE**
+- [2-Minute Video Screenplay](archive/DEMO_RECORDING_SCRIPT.md)
+- [Project Story & Narrative](archive/HACKATHON_STORY.md)
+- [Final Project Audit](archive/FINAL_PROJECT_AUDIT.md)
 
 ## Technical Documentation
-- [Forensic Architecture Audit](FORENSIC_ARCHITECTURE_AUDIT.md) ← **PRE-HARDENING AUDIT**
+- [Forensic Architecture Audit](archive/FORENSIC_ARCHITECTURE_AUDIT.md) ← **PRE-HARDENING AUDIT**
 - [Architecture Overview](ARCHITECTURE.md)
 - [Risk Engine Design](RISK_ENGINE.md)
 - [Policy Engine](POLICY_ENGINE.md)
@@ -24,11 +24,11 @@
 
 ## Deployment
 - [Deployment Guide](DEPLOYMENT.md)
-- [Docker Verification](DOCKER_VERIFICATION.md)
+- [Docker Verification](archive/DOCKER_VERIFICATION.md)
 - [Render Deployment](RENDER_DEPLOYMENT.md)
 - [Cloudflare Deployment](CLOUDFLARE_DEPLOYMENT.md)
 
 ## Testing & Evaluation
 - [Testing Strategy](TESTING.md)
-- [Final Evaluation Results](FINAL_RELEASE_TRUTH_MATRIX.md)
-- [Live Security Verification](LIVE_SECURITY_VERIFICATION.md)
+- [Final Evaluation Results](archive/FINAL_RELEASE_TRUTH_MATRIX.md)
+- [Live Security Verification](archive/LIVE_SECURITY_VERIFICATION.md)
