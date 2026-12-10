@@ -4,13 +4,32 @@ Real-time AI payment risk & security console.
 Every payment event — synthetic traffic or a real **Razorpay test-mode webhook** — streams through one
 protected pipeline and lands on a live operations dashboard within milliseconds:
 
+```mermaid
+flowchart LR
+    subgraph ingress["Ingress security"]
+        A[HMAC signature] --> B[Strict schema] --> C[Tenant binding] --> D[Raw-PAN guard] --> E[Replay window] --> F[Idempotency]
+    end
+    subgraph analysis["Analysis"]
+        G[Deterministic risk<br/>observed velocity] --> H[Zombie Card Saver]
+        H --> I[AI advisory<br/>advisory only]
+        H --> M[LightGBM second opinion<br/>can only escalate to review]
+    end
+    subgraph decision["Decision"]
+        P{Deterministic<br/>policy engine}
+        P --> L[(SHA-256 hash-chained<br/>audit ledger)]
+        P --> S[Live SSE stream]
+        P --> Q[Analyst review queue]
+    end
+    F --> G
+    I -. cites evidence IDs .-> P
+    M -.-> P
 ```
-Ingress security ─────────────────────────────►  Analysis ─────────────────────►  Decision
-HMAC → strict schema → tenant binding →          Deterministic risk               Deterministic policy engine
-raw-PAN guard → replay window → idempotency      (observed velocity) →            → SHA-256 hash-chained audit
-                                                 Zombie Card Saver →              → live SSE stream
-                                                 AI advisory (advisory only)
-```
+
+| Status | Prototype · E3 (integration-tested) |
+|---|---|
+| Verified | 464 backend tests pass; CI runs ruff, mypy, Bandit, pip-audit, CodeQL and the frontend build |
+| Data | Synthetic traffic and Razorpay test mode only; no real cardholder data |
+| Not verified yet | A live identity provider, live AI providers, multi-worker deployment, real-world detection rates |
 
 ## What you see
 
@@ -155,7 +174,7 @@ python -m pytest backend/tests -q
 cd frontend && npx vitest run
 ```
 
-* **Backend:** 378 passed / 1 skipped (live Razorpay order test needs real keys); coverage gate 81%
+* **Backend:** 464 passed / 1 skipped on a fresh clone (10 December 2026, commit `a29d79d`; the skip is the live Razorpay order test, which needs real keys). CI enforces a 75% coverage floor
 * **Supply chain:** pip-audit no known vulnerabilities; Bandit 0 medium+ findings
 * **Frontend:** 24 passed; `tsc` strict + production build pass
 * **Smoke test:** `python scripts/demo_smoke_test.py` against a running API — 8/8
