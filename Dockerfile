@@ -5,7 +5,7 @@ FROM node:24-alpine AS frontend-builder
 WORKDIR /app/frontend
 
 COPY frontend/package*.json ./
-RUN npm install --no-audit --legacy-peer-deps
+RUN npm ci --no-audit --no-fund
 
 COPY frontend/ ./
 RUN npm run build
@@ -21,12 +21,9 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app:/app/backend \
     PORT=8000 \
-    APP_MODE=demo \
-    DRY_RUN=true \
-    NETVRIO_ENV=test \
-    NETVRIO_DEMO_MODE=true \
-    NETVRIO_LIVE_AUTOSTART=true \
-    NETVRIO_ML_ESCALATE=true \
+    NETVRIO_ENV=production \
+    NETVRIO_DEMO_MODE=false \
+    NETVRIO_LIVE_AUTOSTART=false \
     OTEL_EXPORTER_MODE=none \
     AUDIT_DB_URL=sqlite:////tmp/netvrio_audit.db
 
@@ -62,14 +59,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 
-# ── Production CMD (single-worker demo / Render free tier) ────────────────
-# Netvrio API (backend/api) — also serves the built dashboard from /app/frontend/dist.
-# This is a DEMO container: synthetic x-tenant-id auth + demo signer, not production auth.
+# Keep a single worker for SSE and stream tickets. Compose opts into demo mode.
 CMD ["uvicorn", "backend.api.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
-
-# ── Multi-worker CMD (uncomment for Render paid tier / self-hosted) ────────
-# CMD ["gunicorn", "backend.api.app:app", \
-#      "--worker-class", "uvicorn.workers.UvicornWorker", \
-#      "--workers", "4", "--timeout", "60", \
-#      "--bind", "0.0.0.0:8000", \
-#      "--access-logfile", "-", "--error-logfile", "-"]

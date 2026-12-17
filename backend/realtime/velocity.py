@@ -23,10 +23,10 @@ import threading
 import time
 from typing import Deque, Dict, Optional, Protocol, Tuple
 
-from sqlalchemy import Column, Float, Index, Integer, String, create_engine, delete, func, select
+from sqlalchemy import Column, Float, Index, Integer, String, delete, func, select
 from sqlalchemy.orm import declarative_base, sessionmaker
-from sqlalchemy.pool import StaticPool
 
+from backend.db import make_engine
 from backend.runtime_env import is_test_env
 
 VELOCITY_WINDOW_S = 3600
@@ -82,12 +82,7 @@ class VelocityHitModel(Base):
 
 
 def _engine(db_url: str):
-    kwargs: dict = {}
-    if db_url.startswith("sqlite"):
-        kwargs["connect_args"] = {"check_same_thread": False}
-        if db_url in ("sqlite://", "sqlite:///:memory:"):
-            kwargs["poolclass"] = StaticPool
-    engine = create_engine(db_url, **kwargs)
+    engine = make_engine(db_url)
     Base.metadata.create_all(engine)
     return engine
 

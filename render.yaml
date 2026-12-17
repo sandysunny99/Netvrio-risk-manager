@@ -1,7 +1,5 @@
+# Preserve existing resource names so a Blueprint update reuses the service and DB.
 databases:
-  # Free-tier PostgreSQL on Render (512 MB storage, Singapore region)
-  # DATABASE_URL is automatically injected into the web service via fromDatabase.
-  # NOTE: Free tier pauses after 90 days of inactivity — resume from Render dashboard.
   - name: razorpay-risk-db
     plan: free
     region: singapore
@@ -17,44 +15,25 @@ services:
     region: singapore
     healthCheckPath: /health
     envVars:
-      # ── Database (auto-injected from the PostgreSQL service above) ────────
-      - key: DATABASE_URL
+      - key: AUDIT_DB_URL
         fromDatabase:
           name: razorpay-risk-db
           property: connectionString
-
-      # ── Application ───────────────────────────────────────────────────────
-      - key: APP_MODE
-        value: demo
-      - key: APP_ENV
+      - key: NETVRIO_ENV
         value: production
-      - key: DRY_RUN
-        value: "true"
-
-      # ── Security Keys (auto-generated on first deploy; stable thereafter) ─
-      # NOTE: generateValue runs ONCE at service creation — NOT on each redeploy.
-      # If you delete the service and recreate it, a new key is generated and
-      # any AES-256-GCM encrypted data from the old key becomes unreadable.
-      - key: HMAC_SECRET_KEY
+      - key: NETVRIO_DEMO_MODE
+        value: "false"
+      - key: NETVRIO_LIVE_AUTOSTART
+        value: "false"
+      - key: NETVRIO_TENANT_AUTH_MODE
+        value: JWT
+      - key: NETVRIO_JWT_ISSUER
+        sync: false
+      - key: NETVRIO_JWT_AUDIENCE
+        sync: false
+      - key: NETVRIO_JWT_JWKS_URL
+        sync: false
+      - key: NETVRIO_OIDC_CLIENT_ID
+        sync: false
+      - key: WEBHOOK_SECRET
         generateValue: true
-      - key: MASTER_ENCRYPTION_KEY
-        generateValue: true
-
-      # ── CORS ──────────────────────────────────────────────────────────────
-      - key: ALLOWED_ORIGINS
-        value: "https://razorpay-risk-manager.onrender.com"
-
-      # ── Razorpay (set manually in Render dashboard before webhooks work) ──
-      # - key: RAZORPAY_WEBHOOK_SECRET
-      #   sync: false   # Set this manually — do NOT commit real webhook secrets
-
-      # ── Optional Free API Integrations ────────────────────────────────────
-      # Uncomment and set values in Render dashboard (never commit real keys):
-      # - key: HIBP_API_KEY
-      #   sync: false
-      # - key: ABUSEIPDB_API_KEY
-      #   sync: false
-      # - key: REDIS_URL
-      #   sync: false
-      # - key: SENTRY_DSN
-      #   sync: false

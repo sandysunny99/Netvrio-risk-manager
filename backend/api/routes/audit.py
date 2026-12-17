@@ -5,6 +5,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from backend.api.data_mode import ALL_MODES, UNLABELLED
 from backend.api.dependencies import require_roles
@@ -214,9 +215,12 @@ def resolve_review(audit_id: str, body: ResolutionRequest, request: Request,
     }
     try:
         record_hash = audit_repo.append_record(resolution)
-    except Exception:
+    except IntegrityError:
         # Unique audit_id: a concurrent resolution won the race.
         raise HTTPException(status_code=409, detail="Decision already resolved") from None
+    except (SQLAlchemyError, RuntimeError):
+        # A failed write is not evidence that someone else resolved the case.
+        raise HTTPException(status_code=503, detail="Unable to confirm resolution. Refresh and retry.") from None
     event_bus.publish(tenant_id, {
         "outcome": "RESOLVED", "source": "analyst", "event_id": event_id, "resolves": audit_id,
         "resolution": body.action, "correlation_id": correlation_id,
