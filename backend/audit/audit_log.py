@@ -6,10 +6,11 @@ import threading
 import time
 from typing import Any, Dict
 
-from sqlalchemy import JSON, Column, Integer, String, create_engine
+from sqlalchemy import JSON, Column, Integer, String
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import declarative_base, sessionmaker
-from sqlalchemy.pool import StaticPool
+
+from backend.db import make_engine
 
 
 def canonical_hash(data: Dict[str, Any], prev_hash: str) -> str:
@@ -48,7 +49,7 @@ class AuditRecordModel(Base):
 
 class SqlAuditRepository(AuditRepository):
     def __init__(self, db_url: str):
-        self.engine = create_engine(db_url, connect_args={"check_same_thread": False}, poolclass=StaticPool if ":memory:" in db_url else None)
+        self.engine = make_engine(db_url)
         Base.metadata.create_all(self.engine)
         self._ensure_fork_guard()
         self.Session = sessionmaker(bind=self.engine)
@@ -80,8 +81,12 @@ class SqlAuditRepository(AuditRepository):
         with self._append_lock:
             for attempt in range(max_attempts):
                 with self.Session() as session:
-                    last_record = session.query(AuditRecordModel).order_by(AuditRecordModel.id.desc()).first()
-                    prev_hash = last_record.current_hash if last_record else "GENESIS"
+                    # Reserve the SQLite writer before reading the tail. Otherwise
+                    # competing connections can repeatedly read the same hash.
+                    if self.engine.dialect.name == "sqlite":
+                        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+                    tail = session.query(AuditRecordModel.current_hash).order_by(AuditRecordModel.id.desc()).first()
+                    prev_hash = tail[0] if tail else "GENESIS"
                     curr_hash = canonical_hash(record, prev_hash)
                     session.add(AuditRecordModel(
                         audit_id=audit_id,
@@ -108,7 +113,7 @@ class SqlAuditRepository(AuditRepository):
 
     def verify_chain(self) -> bool:
         with self.Session() as session:
-            records = session.query(AuditRecordModel).order_by(AuditRecordModel.id.asc()).all()
+            records = session.query(AuditRecordModel).order_by(AuditRecordModel.id.asc()).yield_per(500)
             expected_prev = "GENESIS"
             for r in records:
                 if r.previous_hash != expected_prev:
@@ -134,14 +139,15 @@ class SqlAuditRepository(AuditRepository):
                     session.query(AuditRecordModel)
                     .filter(AuditRecordModel.id > self._verified_id)
                     .order_by(AuditRecordModel.id.asc())
-                    .all()
+                    .yield_per(500)
                 )
-                expected_prev = self._verified_hash
+                expected_prev, verified_id = self._verified_hash, self._verified_id
                 for r in rows:
                     if r.previous_hash != expected_prev or canonical_hash(r.record_payload, expected_prev) != r.current_hash:
                         self._broken = True
                         return False
                     expected_prev = r.current_hash
-                    self._verified_id = r.id
-                self._verified_hash = expected_prev
+                    verified_id = r.id
+                # Advance both together only after the cursor finished successfully.
+                self._verified_id, self._verified_hash = verified_id, expected_prev
             return True

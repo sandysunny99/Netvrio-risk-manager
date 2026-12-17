@@ -137,6 +137,25 @@ def test_review_resolution_is_audited_once_and_tenant_scoped():
     assert client.get("/audit/summary", headers={"x-tenant-id": tenant}).json()["total"] == 2
 
 
+def test_failed_resolution_write_does_not_claim_success_or_conflict(monkeypatch):
+    from backend.api.routes import audit
+
+    tenant = f"t_unavailable_{uuid.uuid4().hex[:6]}"
+    review = _post(tenant, {"amount": 15000})
+    aid = review["audit_id"]
+    headers = {"x-tenant-id": tenant}
+
+    def unavailable(_record):
+        raise RuntimeError("internal database error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(audit.audit_repo, "append_record", unavailable)
+        response = client.post(f"/audit/{aid}/resolution", json={"action": "DECLINE"}, headers=headers)
+    assert response.status_code == 503
+    assert "internal database error" not in response.text
+    assert client.post(f"/audit/{aid}/resolution", json={"action": "DECLINE"}, headers=headers).status_code == 200
+
+
 def test_concurrent_writers_in_separate_repositories_never_fork_the_chain(tmp_path):
     """Regression: the lock was per-process, so two writers (workers, or a server and a test run
     sharing a file) could append after the same tail and fork the chain."""

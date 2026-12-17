@@ -6,11 +6,12 @@ services:
       dockerfile: Dockerfile
     container_name: netvrio
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       - NETVRIO_ENV=test
       - NETVRIO_DEMO_MODE=true
       - NETVRIO_LIVE_AUTOSTART=true
+      - NETVRIO_ML_ESCALATE=true
       - WEBHOOK_SECRET=${WEBHOOK_SECRET:-}
       - RAZORPAY_WEBHOOK_SECRET=${RAZORPAY_WEBHOOK_SECRET:-}
       - AUDIT_DB_URL=sqlite:////tmp/netvrio_audit.db

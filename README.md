@@ -27,7 +27,7 @@ flowchart LR
 
 | Status | Prototype · E3 (integration-tested) |
 |---|---|
-| Verified | 464 backend tests pass; CI runs ruff, mypy, Bandit, pip-audit, CodeQL and the frontend build |
+| Local verification, 17 Dec 2026 | 468 backend tests passed, 1 live Razorpay test skipped. All 39 frontend tests and the production bundle build passed. |
 | Data | Synthetic traffic and Razorpay test mode only; no real cardholder data |
 | Not verified yet | A live identity provider, live AI providers, multi-worker deployment, real-world detection rates |
 
@@ -84,7 +84,7 @@ NETVRIO_ENV=test NETVRIO_DEMO_MODE=true NETVRIO_LIVE_AUTOSTART=true OTEL_EXPORTE
 
 For frontend hot reload run `npm run dev` in `frontend/` (http://localhost:5173 talks to the API on :8000).
 
-Or with Docker (single container, live traffic on by default):
+Or with Docker Compose (single container, synthetic traffic on loopback):
 
 ```bash
 docker compose up --build
@@ -132,9 +132,17 @@ Set `YOUPI_WEBHOOK_SECRET` (optionally `YOUPI_REQUIRE_V2=true`, `YOUPI_TENANT_ID
 | `NETVRIO_PII_ENGINE` | `auto` (Presidio if installed), `presidio` or `regex`. |
 | `NETVRIO_RATE_LIMIT` / `RATE_LIMIT_STORAGE_URI` | Ingest rate limit per client (default `300/minute`) and its storage (`memory://` or `redis://...`). |
 | `NETVRIO_TI_LIVE_FEEDS` / `NETVRIO_TI_REFRESH_S` | Download Tor exit / Spamhaus DROP lists (off by default) and refresh interval. |
-| `AUDIT_DB_URL` | Audit ledger database (default `sqlite:///netvrio_audit.db`). |
-| `CORS_ALLOWED_ORIGINS` | Comma-separated; defaults to Vite dev origins outside production. |
-| `OTEL_EXPORTER_MODE` | `console` (default) prints spans; `none` silences them. |
+| `AUDIT_DB_URL` | Ledger database, also the default production inbox, case and velocity store. Accepts SQLite and PostgreSQL. |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated. Defaults to Vite dev origins outside production. |
+| `OTEL_EXPORTER_MODE` | `console` (default) prints spans. `none` silences them. |
+
+### Hosting with the Docker image
+
+The image defaults to production authentication. Only the local Compose demo opts into header authentication and synthetic traffic. Keep one worker for the live stream and tickets.
+
+The Render Blueprint keeps existing resource names. Before enabling traffic, configure the issuer, audience, HTTPS JWKS endpoint and public OIDC client ID. Register the console redirect with the identity provider. Provision the generated `WEBHOOK_SECRET` to the internal event sender securely. An existing service may need these settings entered manually. Check that no old demo overrides remain.
+
+Back up any existing ledger before switching to `AUDIT_DB_URL`. Changing the connection does not migrate SQLite history. Verify sign-in, tenant claims, persistence across restarts and full chain verification in staging. A successful `/health` response only proves that the HTTP process is running.
 
 ## API
 

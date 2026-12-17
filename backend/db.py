@@ -22,6 +22,10 @@ def is_memory(url: str) -> bool:
 
 
 def make_engine(url: str) -> Engine:
+    # Managed PostgreSQL URLs can use either spelling. Select the installed
+    # psycopg2 driver explicitly even if SQLAlchemy changes its default.
+    if url.startswith(("postgres://", "postgresql://")):
+        url = "postgresql+psycopg2://" + url.split("://", 1)[1]
     kwargs: dict = {}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False, "timeout": 15}

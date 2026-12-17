@@ -27,11 +27,21 @@ function mockFetch(handler: (url: string, init?: RequestInit) => unknown) {
 }
 
 beforeEach(() => {
+  // Some Node versions shadow jsdom's localStorage with an undefined global.
+  // Use a same-origin browser storage object and keep the no-token assertion.
+  if (typeof localStorage === 'undefined') {
+    const frame = document.createElement('iframe');
+    document.body.appendChild(frame);
+    vi.stubGlobal('localStorage', frame.contentWindow!.localStorage);
+    frame.remove();
+  }
+  localStorage.clear();
   sessionStorage.clear();
   signOutLocally();
   setAuthConfig({ mode: 'oidc', issuer: ISSUER, client_id: 'netvrio-console', scope: 'openid' });
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   setAuthConfig({ mode: 'test_header' });
 });

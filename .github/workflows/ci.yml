@@ -240,8 +240,9 @@ jobs:
       - name: 7a. Frontend TypeScript Strict Mode Check
         working-directory: ./frontend
         run: |
-          npm install --legacy-peer-deps
+          npm ci --no-audit --no-fund
           npx tsc --noEmit
+          npm test
 
       - name: 7b. Frontend Production Bundle Build
         working-directory: ./frontend
