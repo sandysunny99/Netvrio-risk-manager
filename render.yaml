@@ -13,7 +13,8 @@ services:
     dockerfilePath: Dockerfile
     plan: free
     region: singapore
-    healthCheckPath: /health
+    # Set the four OIDC values on existing services before syncing this Blueprint.
+    healthCheckPath: /health/oidc
     envVars:
       - key: AUDIT_DB_URL
         fromDatabase:

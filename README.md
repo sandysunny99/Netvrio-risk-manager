@@ -140,7 +140,9 @@ Set `YOUPI_WEBHOOK_SECRET` (optionally `YOUPI_REQUIRE_V2=true`, `YOUPI_TENANT_ID
 
 The image defaults to production authentication. Only the local Compose demo opts into header authentication and synthetic traffic. Keep one worker for the live stream and tickets.
 
-The Render Blueprint keeps existing resource names. Before enabling traffic, configure the issuer, audience, HTTPS JWKS endpoint and public OIDC client ID. Register the console redirect with the identity provider. Provision the generated `WEBHOOK_SECRET` to the internal event sender securely. An existing service may need these settings entered manually. Check that no old demo overrides remain.
+The Render Blueprint keeps existing resource names. **Before syncing an existing service**, set `NETVRIO_JWT_ISSUER`, `NETVRIO_JWT_AUDIENCE`, `NETVRIO_JWT_JWKS_URL` and `NETVRIO_OIDC_CLIENT_ID` in its environment. [Render skips these manual values during Blueprint updates](https://render.com/docs/blueprint-spec#prompting-for-secret-values). Use the provider's HTTPS issuer and JWKS endpoint, remove any conflicting `NETVRIO_JWT_HS256_SECRET` and register the public console's `/signin/callback` URL. Provision the generated `WEBHOOK_SECRET` to the internal event sender securely. Check that no old demo overrides remain.
+
+Render checks `GET /health/oidc` for production sign-in readiness. Incomplete or conflicting settings return 503. A 200 confirms only the local configuration. Verify an actual sign-in, callback and tenant-scoped request in staging. Keep header-based demos on the loopback-only Compose service. The separate `GET /health` liveness endpoint remains available for API-only deployments.
 
 Back up any existing ledger before switching to `AUDIT_DB_URL`. Changing the connection does not migrate SQLite history. Verify sign-in, tenant claims, persistence across restarts and full chain verification in staging. A successful `/health` response only proves that the HTTP process is running.
 
