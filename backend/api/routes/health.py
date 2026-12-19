@@ -1,8 +1,9 @@
 import threading
 import time
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
+from backend.api.routes.auth_config import render_oidc_ready
 from backend.api.routes.live import require_demo_mode
 from backend.llm.chain import budget, build_all, chain_names, is_configured, scope_all
 from backend.llm.schemas import RiskLLMRequest
@@ -19,6 +20,14 @@ _verified_lock = threading.Lock()
 @router.get("")
 def health_check():
     return {"status": "ok", "service": "netvrio-backend"}
+
+
+@router.get("/oidc")
+def oidc_readiness():
+    """Keep the deployment check independent of external provider availability."""
+    if not render_oidc_ready():
+        raise HTTPException(status_code=503, detail="Console sign-in unavailable")
+    return {"status": "ready"}
 
 
 def _provider_rows() -> list:
